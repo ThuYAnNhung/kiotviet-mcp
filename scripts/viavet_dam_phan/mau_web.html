@@ -94,7 +94,7 @@
         <li><b>Vị trí của Viavet ở An Nhung:</b> chiếm bao nhiêu % tiền nhập và doanh thu. Tỷ trọng cao nghĩa là An Nhung là khách lớn của họ ở khu vực, nhưng đừng để lộ là mình phụ thuộc vào họ.</li>
         <li><b>Biên lợi nhuận từng mặt hàng:</b> hàng bán chạy mà lãi mỏng là chỗ ép giá. Hàng lãi tốt thì nên xin thưởng doanh số, hỗ trợ bán hàng thay vì ép giá.</li>
         <li><b>Diễn biến giá nhập trong năm:</b> mặt hàng nào đã tăng giá (cột "Giá nhập đầu → cuối kỳ") thì đòi về giá cũ hoặc xin giữ giá năm 2027.</li>
-        <li><b>Phương án thay thế:</b> giá hàng cùng hoạt chất của hãng khác hoặc NPP khác (mục B). Có phương án thay thế thật thì mới dám nói "không". Chỉ đưa ra con số anh có thật, không nói khống.</li>
+        <li><b>Phương án thay thế:</b> giá hàng cùng hoạt chất của hãng khác hoặc NPP khác (mục B). Có phương án thay thế thật thì mới dám nói "không". Chỉ đưa ra con số có thật, không nói khống.</li>
         <li><b>Điều kiện ngoài giá:</b> chiết khấu theo bậc doanh số, thưởng quý/năm, hạn thanh toán, đổi trả hàng cận hạn dùng, hàng tặng hoặc khuyến mãi để bán sỉ cho đại lý, hỗ trợ kỹ thuật hoặc hội thảo cho trại, giao hàng, giữ giá khi hãng tăng giá.</li>
         <li><b>Thời điểm:</b> tháng 12 là lúc nhà cung cấp chốt doanh số năm và lên kế hoạch năm 2027. Nên chốt điều kiện năm 2027 <u>trước</u> khi họ ra bảng giá mới.</li>
         <li><b>Người ra quyết định:</b> hỏi trước ai có quyền duyệt chiết khấu (sale, quản lý vùng hay giám đốc) để nói chuyện đúng người.</li>
@@ -122,7 +122,23 @@
     <h2>H. Những điều không nên nói</h2>
     <div class="khoi"><ul>
       <li>Không nói "khách bên mình chỉ dùng hàng Viavet" hay "bên mình không bỏ được hàng này". Làm vậy là mất đòn bẩy.</li>
-      <li>Không đưa ra con số mình mong muốn trước kh<script>
+      <li>Không đưa ra con số mình mong muốn trước khi hỏi họ "bên em hỗ trợ được tối đa bao nhiêu?".</li>
+      <li>Không đàm phán lẻ từng mặt hàng. Đàm phán cả gói (giá, chiết khấu, thưởng, hạn nợ, đổi trả) để họ không gỡ lại ở chỗ khác.</li>
+      <li>Không chấp nhận hứa miệng. Mọi điều kiện phải có bảng giá hoặc phụ lục hợp đồng có chữ ký.</li>
+      <li>Không bịa giá đối thủ. Nếu bị kiểm chứng thì mất uy tín cho cả những lần sau.</li>
+    </ul></div>
+
+    <h2>I. Sau buổi gặp</h2>
+    <div class="khoi"><ul>
+      <li>Gửi lại tin nhắn hoặc email tóm tắt những điều đã thống nhất trong ngày.</li>
+      <li>Xin bảng giá 2027 và phụ lục chiết khấu, thưởng có đóng dấu.</li>
+      <li>Hằng quý đối chiếu giá nhập thực tế trên KiotViet với giá đã chốt, báo ngay khi bị lệch.</li>
+    </ul></div>
+  </section>
+</main>
+<footer>NPP Thú Y An Nhung · 21 Tô Hiệu, TP. Buôn Ma Thuột, Đắk Lắk · "Xây dựng niềm tin – Khẳng định thương hiệu" · Tài liệu nội bộ, chỉ đọc</footer>
+
+<script>
 {
 const NHUNG = /*__DU_LIEU__*/null;
 const $ = id => document.getElementById(id);
@@ -270,16 +286,6 @@ document.addEventListener("drop", e => { e.preventDefault(); $("nap").classList.
 
 hien(NHUNG);
 if (NHUNG) $("nap").classList.add("an");
-}
-</script>gay.split("/"), [d2, m2, y2] = D.den_ngay.split("/");
-    return Math.max(1, (new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 864e5 + 1); })();
-  const caNam = (T.nhap_viavet || 0) * 365 / soNgay;
-  $("moc").innerHTML = `<p>Tiền nhập Viavet quy ra cả năm (tính theo ${so(soNgay)} ngày đã qua): <b>${tien(caNam)}</b>.</p>
-    <table><tr><th>Mốc</th><th class="so">Doanh số nhập năm 2027</th><th>Đòi lại (anh quyết mức)</th></tr>
-    <tr><td>Giữ như năm nay</td><td class="so">${tien(caNam)}</td><td>Giữ giá 2026, không tăng giá cả năm</td></tr>
-    <tr><td>Tăng 10%</td><td class="so">${tien(caNam * 1.1)}</td><td>Chiết khấu bậc 1: ${thieu}</td></tr>
-    <tr><td>Tăng 20%</td><td class="so">${tien(caNam * 1.2)}</td><td>Chiết khấu bậc 2 + thưởng năm: ${thieu}</td></tr></table>
-    <p class="ghi-chu">Chỉ cam kết mức anh chắc chắn đạt được. Nên chia thưởng theo quý để không phải chờ đến cuối năm.</p>`;
 }
 </script>
 </body>
