@@ -167,3 +167,27 @@ def test_dong_bo_mo_ta_anh(tmp_path):
     assert sp["SP1"]["mo_ta"] == "Ivermectin 10mg\nTiêm dưới da"
     assert sp["SP1"]["anh"] == ["https://cdn/a.jpg"]
     assert sp["SP1T"]["ma_dvt_co_ban"] == "SP1"
+
+
+def test_hoi_qua_goi_claude_code(monkeypatch):
+    """Chế độ gói Claude: gọi `claude -p`, chỉ cho phép đúng lệnh tra kho."""
+    import json as _json
+    import subprocess as _sp
+
+    from agent import brain, config
+
+    monkeypatch.setattr(config, "CLAUDE_NGUON", "goi")
+    da_goi = {}
+
+    def gia_lap(lenh, **kw):
+        da_goi["lenh"], da_goi["vao"] = lenh, kw["input"]
+        out = {"result": "Dùng Bivermectin", "is_error": False, "usage": {"input_tokens": 5, "output_tokens": 3}}
+        return _sp.CompletedProcess(lenh, 0, _json.dumps(out), "")
+
+    monkeypatch.setattr(brain.subprocess, "run", gia_lap)
+    assert brain.hoi_claude("sys", "heo ghẻ", chuc_nang="bacsi") == "Dùng Bivermectin"
+    lenh = da_goi["lenh"]
+    assert lenh[1] == "-p" and da_goi["vao"] == "heo ghẻ"
+    assert lenh[lenh.index("--tools") + 1] == "Bash"
+    assert lenh[lenh.index("--allowedTools") + 1].endswith("-m agent.tra_kho:*)")
+    assert lenh[lenh.index("--permission-mode") + 1] == "dontAsk"

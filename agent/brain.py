@@ -1,6 +1,9 @@
 """Bộ não Claude dùng chung: gọi Claude, cho phép Claude tự tra kho KiotViet khi cần."""
 import json
 import logging
+import subprocess
+import sys
+from pathlib import Path
 
 import anthropic
 
@@ -76,10 +79,61 @@ def doc_kien_thuc() -> str:
     return "\n\n".join(phan)
 
 
+THU_MUC_REPO = Path(__file__).resolve().parent.parent
+
+
+def _van_ban(tin_nhan: str | list) -> str:
+    if isinstance(tin_nhan, str):
+        return tin_nhan
+    return "\n".join(b.get("text", "") for b in tin_nhan if isinstance(b, dict) and b.get("type") == "text")
+
+
+def _hoi_qua_goi(he_thong: str, tin_nhan: str | list, *, dung_kho: bool, chuc_nang: str,
+                 schema: dict | None = None) -> dict:
+    """Chạy Claude Code (`claude -p`) bằng gói Claude của anh. Chỉ cho phép đúng 1 lệnh tra kho (chỉ đọc)."""
+    he_thong = he_thong + "\n\n# KIẾN THỨC CỬA HÀNG\n" + doc_kien_thuc()
+    lenh = [
+        config.CLAUDE_BIN, "-p", "--output-format", "json", "--model", model_hien_tai(),
+        "--effort", config.CLAUDE_EFFORT, "--no-session-persistence", "--strict-mcp-config",
+        "--disable-slash-commands", "--permission-mode", "dontAsk", "--max-turns", "8",
+    ]
+    if dung_kho:
+        tra = f"{sys.executable} -m agent.tra_kho"
+        he_thong += (
+            "\n\n# TRA KHO\nĐể tra sản phẩm/giá/tồn trong kho KiotViet, chạy đúng lệnh Bash: "
+            f'{tra} "từ khóa". Luôn tra trước khi báo giá, báo còn/hết hàng hoặc đề xuất thuốc.'
+        )
+        lenh += ["--tools", "Bash", "--allowedTools", f"Bash({tra}:*)"]
+    else:
+        lenh += ["--tools", ""]
+    if schema:
+        lenh += ["--json-schema", json.dumps(schema, ensure_ascii=False)]
+    lenh += ["--system-prompt", he_thong]
+    kq = subprocess.run(lenh, input=_van_ban(tin_nhan), capture_output=True, text=True,
+                        cwd=THU_MUC_REPO, timeout=900)
+    try:
+        data = json.loads(kq.stdout)
+    except json.JSONDecodeError:
+        log.error("Claude Code lỗi (mã %s): %s", kq.returncode, (kq.stderr or kq.stdout)[-500:])
+        raise RuntimeError("Claude Code không trả kết quả") from None
+    u = data.get("usage") or {}
+    try:
+        storage.ghi_su_dung(model_hien_tai(), chuc_nang, u.get("input_tokens", 0), u.get("output_tokens", 0),
+                            u.get("cache_read_input_tokens", 0), u.get("cache_creation_input_tokens", 0))
+    except Exception:  # noqa: BLE001
+        log.warning("Không ghi được lượt dùng", exc_info=True)
+    if data.get("is_error"):
+        log.error("Claude Code báo lỗi: %s", str(data.get("result"))[:500])
+        raise RuntimeError(f"Claude Code báo lỗi: {str(data.get('result'))[:200]}")
+    return data
+
+
 def hoi_claude(
     he_thong: str, tin_nhan: str | list, *, dung_kho: bool = True, max_vong: int = 6, chuc_nang: str = "khac"
 ) -> str:
     """Gửi yêu cầu tới Claude, tự xử lý vòng gọi công cụ, trả về câu trả lời cuối cùng."""
+    if config.CLAUDE_NGUON == "goi":
+        return (_hoi_qua_goi(he_thong, tin_nhan, dung_kho=dung_kho, chuc_nang=chuc_nang).get("result") or "").strip()
     messages = [{"role": "user", "content": tin_nhan}]
     system = [
         {
@@ -136,7 +190,10 @@ def hoi_claude(
 
 def hoi_claude_json(he_thong: str, tin_nhan: str, schema: dict, chuc_nang: str = "khac") -> dict:
     """Gọi Claude và nhận về JSON đúng cấu trúc (dùng cho bài đăng)."""
-    res = _client.beta.messages.create(
+    if config.CLAUDE_NGUON == "goi":
+        data = _hoi_qua_goi(he_thong, tin_nhan, dung_kho=False, chuc_nang=chuc_nang, schema=schema)
+        return data.get("structured_output") or json.loads(data.get("result") or "{}")
+    res =_client.beta.messages.create(
         model=model_hien_tai(),
         max_tokens=16000,
         system=he_thong + "\n\n# KIẾN THỨC CỬA HÀNG\n" + doc_kien_thuc(),

@@ -17,6 +17,10 @@ def _env(name: str, default: str = "") -> str:
 # --- Claude ---
 CLAUDE_MODEL = _env("CLAUDE_MODEL", "claude-opus-5-5")
 CLAUDE_EFFORT = _env("CLAUDE_EFFORT", "medium")  # low | medium | high
+# api: gọi API trả phí (cần ANTHROPIC_API_KEY)
+# goi: dùng gói Claude của anh qua Claude Code trên Mac (cần CLAUDE_CODE_OAUTH_TOKEN từ `claude setup-token`)
+CLAUDE_NGUON = _env("CLAUDE_NGUON", "api").lower()
+CLAUDE_BIN = _env("CLAUDE_BIN", str(Path.home() / ".local/bin/claude"))
 
 # --- KiotViet ---
 KIOTVIET_CLIENT_ID = _env("KIOTVIET_CLIENT_ID")
@@ -69,7 +73,11 @@ def kiem_tra_cau_hinh() -> list[str]:
     """Trả về danh sách cấu hình còn thiếu (để báo khi khởi động)."""
     thieu = []
     bat_buoc = {
-        "ANTHROPIC_API_KEY": os.getenv("ANTHROPIC_API_KEY", ""),
+        **(
+            {"CLAUDE_CODE_OAUTH_TOKEN": os.getenv("CLAUDE_CODE_OAUTH_TOKEN", "")}
+            if CLAUDE_NGUON == "goi"
+            else {"ANTHROPIC_API_KEY": os.getenv("ANTHROPIC_API_KEY", "")}
+        ),
         "TELEGRAM_BOT_TOKEN": TELEGRAM_BOT_TOKEN,
         "TELEGRAM_OWNER_CHAT_ID": TELEGRAM_OWNER_CHAT_ID,
         "KIOTVIET_CLIENT_ID": KIOTVIET_CLIENT_ID,
