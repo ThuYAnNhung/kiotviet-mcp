@@ -87,6 +87,10 @@
     <p class="ghi-chu">15 mặt hàng bên mình chi nhiều tiền nhập nhất. Cột "Giá nhập để lãi 15%" là mức giá cần đạt để biên lợi nhuận gộp (lãi trên giá bán) lên 15%, dùng làm con số mở lời. Mốc 15% là mốc tạm đặt, chị có thể đổi.</p>
     <div class="cuon"><table id="bang3"></table></div>
 
+    <h2>C2. Lời nói cho 5 mặt hàng nên ép giá nhất</h2>
+    <p class="ghi-chu">Chọn trong 15 mã ở mục C, xếp theo số tiền tiết kiệm ước tính = tiền nhập 2026 × (% giá đã tăng trong năm + % cần giảm để lãi 15%). Số tiết kiệm là ước tính nếu năm 2027 nhập bằng năm 2026.</p>
+    <div id="loi-noi"></div>
+
     <h2>D. Những yếu tố cần chuẩn bị trước buổi gặp</h2>
     <div class="khoi">
       <ol>
@@ -217,6 +221,23 @@ function hien(D) {
         <td class="so">${h.canGiam > 0 ? `<b>${so(h.giaMT)}</b><span class="nho tang">cần giảm ${so(h.canGiam, 1)}%</span>` : '<span class="nho">đã đạt</span>'}</td>
         <td>${tag.join(" ") || "–"}</td></tr>`;
     }).join("") : rong(8));
+
+  // C2. Lời nói từng mã
+  const uuTien = top3.map(h => ({ ...h, tietKiem: h.tien_nhap * ((h.canGiam || 0) + Math.max(h.doiGia || 0, 0)) / 100 }))
+    .filter(h => h.tietKiem > 0).sort((a, b) => b.tietKiem - a.tietKiem).slice(0, 5);
+  $("loi-noi").innerHTML = uuTien.length ? uuTien.map((h, i) => {
+    const dv = esc(h.dvt);
+    const cau = [];
+    if (h.doiGia > 0.5) cau.push(`"Đầu năm bên em giao ${so(h.gia_nhap_dau)}đ/${dv}, giờ đã lên ${so(h.gia_nhap_cuoi)}đ, tăng ${so(h.doiGia, 1)}%. Năm nay bên mình lấy ${so(h.sl_nhap, 2)} ${dv}, bên mình xin về lại giá ${so(h.gia_nhap_dau)}đ cho cả năm 2027."`);
+    if (h.canGiam > 0) cau.push(`"Mã này bên mình bán ra trung bình ${so(h.gia_ban_tb)}đ, lãi gộp chỉ còn ${so(h.bien_ln, 1)}%. Muốn đẩy mạnh tiếp thì giá nhập phải về khoảng ${so(h.giaMT)}đ."`);
+    if ((h.ncc_khac || []).length) cau.push(`"Mã này bên mình đang lấy thêm của ${esc(h.ncc_khac.join(", "))}. Giá bên em tốt bằng thì bên mình dồn hết về Viavet."`);
+    if (h.sl_tang) cau.push(`"Năm nay bên em có tặng kèm ${so(h.sl_tang, 2)} ${dv}. Năm 2027 bên mình muốn giữ chương trình này, hoặc quy ra chiết khấu thẳng vào giá."`);
+    const moLoi = Math.min(...[h.canGiam > 0 ? h.giaMT : null, h.doiGia > 0.5 ? h.gia_nhap_dau : null].filter(x => x));
+    return `<div class="khoi"><h3 style="margin-top:0">${i + 1}. ${esc(h.ten)}</h3>
+      <p class="ghi-chu">Tiền nhập 2026: ${tien(h.tien_nhap)} · Giá nhập TB ${so(h.gia_nhap_tb)}đ · Giá bán TB ${so(h.gia_ban_tb)}đ · Lãi gộp ${so(h.bien_ln, 1)}% · Tiết kiệm ước tính: <b>${tien(h.tietKiem)}/năm</b></p>
+      ${cau.map(c => `<div class="cau">${c}</div>`).join("")}
+      <p><b>Con số mở lời:</b> ${so(moLoi)}đ/${dv} · <b>Mức chấp nhận:</b> chị tự quyết trước buổi gặp.</p></div>`;
+  }).join("") : `<div class="khoi ghi-chu">${CHO}</div>`;
 
   // B. Gợi ý cho chị
   const A = D.thong_tin_anh || {};
