@@ -6,7 +6,7 @@ Hình không che sản phẩm, không che chữ; cỡ khoảng 16–25% cạnh k
 
 | Nhóm sản phẩm (đọc từ nhãn) | Hình bắt buộc | Con vật kèm theo |
 |---|---|---|
-| Liên quan TRỨNG (tăng đẻ, kích trứng, vỏ trứng, tỷ lệ ấp nở) | `bieu_tuong/trung.png` (vài quả trứng) | loài đẻ có trên nhãn: gà, vịt, cút... |
+| Liên quan TRỨNG (tăng đẻ, kích trứng, vỏ trứng, tỷ lệ ấp nở) | `bieu_tuong/trung.png` (vài quả trứng); sản phẩm cho cút thì `trung_cut.png` / `trung_cut_2.png` | loài đẻ có trên nhãn: gà, vịt, cút... |
 | Chuyên GÀ ĐÁ (thường quy cách 10 ml, nuôi chiến, tăng lực, bóp, xổ) | `dong_vat/ga_da.png`, `ga_da_2.png` | gà đá |
 | Chuyên CHÓ MÈO | ảnh thật `dong_vat/cho*.png` + `meo*.png` (bắt buộc cả hai nếu nhãn ghi cả hai) | chó, mèo |
 | Liên quan SỮA (kích sữa, tăng tiết sữa, sữa thay thế, viêm vú) | `bieu_tuong/sua_cuon.png` HOẶC `sua_giot.png` — đổi luân phiên giữa các sản phẩm cho phong phú | TẤT CẢ loài trên nhãn (heo nái, bò sữa, dê...) |
