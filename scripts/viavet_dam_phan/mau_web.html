@@ -210,7 +210,7 @@ function hien(D) {
       if (h.doiGia !== null && h.doiGia > 0.5) tag.push(`<span class="nhan-tag do">Đã tăng ${so(h.doiGia, 1)}% – đòi giá cũ</span>`);
       if ((h.ncc_khac || []).length) tag.push(`<span class="nhan-tag">Có nhập từ ${esc(h.ncc_khac.join(", "))}</span>`);
       if (h.bien_ln !== null && h.bien_ln >= 30) tag.push('<span class="nhan-tag xanh">Lãi tốt – xin thưởng doanh số</span>');
-      return `<tr><td class="so">${i + 1}</td><td>${esc(h.ten)}<span class="nho">${esc(h.quy_cach)} · nhập ${so(h.so_lan_nhap)} lần</span></td>
+      return `<tr><td class="so">${i + 1}</td><td>${esc(h.ten)}<span class="nho">${esc(h.quy_cach)} · nhập ${so(h.so_lan_nhap)} lần${h.sl_tang ? ` · <b>được tặng ${so(h.sl_tang, 2)} ${esc(h.dvt)}</b>` : ""}</span></td>
         <td class="so">${tien(h.tien_nhap)}</td>
         <td class="so">${so(h.gia_nhap_dau)} → ${so(h.gia_nhap_cuoi)}<span class="nho ${h.doiGia > 0 ? "tang" : "giam"}">${h.doiGia === null ? "" : ptStr(h.doiGia)}</span></td>
         <td class="so">${so(h.gia_ban_tb)}</td><td class="so">${h.bien_ln === null ? thieu : so(h.bien_ln, 1) + "%"}</td>

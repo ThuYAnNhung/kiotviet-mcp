@@ -345,7 +345,10 @@ def chay():
                 hang[goc][f"tien_nhap_{nam}"] += tien
                 if nam == "nay" and sl > 0:
                     hang[goc]["so_lan_nhap"] += 1
-                    gia_nhap_theo_ngay[goc].append((ngay, tien / sl))
+                    if tien / sl >= 1:                      # dòng có giá
+                        gia_nhap_theo_ngay[goc].append((ngay, tien / sl))
+                    else:                                   # giá 0 = hàng tặng kèm
+                        hang[goc]["sl_tang"] += sl
     ghi_log(f"✅ {len(ma_hang_viavet)} mặt hàng Viavet (gom về đơn vị cơ bản)")
 
     # 3.2 Hóa đơn bán ra
@@ -410,6 +413,7 @@ def chay():
             "bien_ln": round((gban_tb - gnhap_tb) / gban_tb * 100, 1) if gnhap_tb and gban_tb else None,
             "gia_nhap_dau": round(gia_nhap[0][1]) if gia_nhap else None,
             "gia_nhap_cuoi": round(gia_nhap[-1][1]) if gia_nhap else None,
+            "sl_tang": round(s["sl_tang"], 2),
             "ton_kho": round(ton_kho(sp), 2),
             "ncc_khac": sorted(ncc_khac.get(goc, set())),
         })
@@ -457,7 +461,7 @@ def ghi_file(kq: dict) -> None:
                ("tien_nhap", "Tiền nhập (VNĐ)"), ("so_lan_nhap", "Số lần nhập"), ("sl_nhap_nam_truoc", "SL nhập cùng kỳ năm trước"),
                ("tien_nhap_nam_truoc", "Tiền nhập cùng kỳ năm trước"), ("gia_nhap_tb", "Giá nhập TB"),
                ("gia_ban_tb", "Giá bán TB"), ("bien_ln", "Biên LN gộp %"), ("gia_nhap_dau", "Giá nhập lần đầu kỳ"),
-               ("gia_nhap_cuoi", "Giá nhập lần cuối kỳ"), ("ton_kho", "Tồn kho thực tế"), ("ncc_khac", "Cũng nhập từ NCC khác")]
+               ("gia_nhap_cuoi", "Giá nhập lần cuối kỳ"), ("sl_tang", "SL hàng tặng (giá 0)"), ("ton_kho", "Tồn kho thực tế"), ("ncc_khac", "Cũng nhập từ NCC khác")]
         ws.append([c[1] for c in cot])
         for h in sorted(kq["hang"], key=lambda x: -x["doanh_thu"]):
             ws.append([", ".join(h[k]) if k == "ncc_khac" else h[k] for k, _ in cot])
