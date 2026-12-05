@@ -152,3 +152,18 @@ def test_polling_goi_xu_ly():
     with patch("agent.kenh.telegram.requests.post", return_value=fake):
         p.run()
     assert nhan and nhan[0]["update_id"] == 7
+
+
+def test_dong_bo_mo_ta_anh(tmp_path):
+    from agent.modules import dong_bo_san_pham
+    trang = {"total": 2, "data": [
+        {"id": 1, "code": "SP1", "fullName": "Bivermectin 1%", "unit": "chai", "masterUnitId": None,
+         "description": "<p>Ivermectin&nbsp;10mg</p><p>Tiêm dưới da</p>", "images": ["https://cdn/a.jpg"]},
+        {"id": 2, "code": "SP1T", "fullName": "Bivermectin 1% (Thùng)", "unit": "thùng", "masterUnitId": 1}]}
+    with patch.object(kiotviet, "_get", return_value=trang):
+        tep = dong_bo_san_pham.dong_bo(str(tmp_path))
+    d = json.loads(Path(tep).read_text(encoding="utf-8"))
+    sp = {x["ma"]: x for x in d["san_pham"]}
+    assert sp["SP1"]["mo_ta"] == "Ivermectin 10mg\nTiêm dưới da"
+    assert sp["SP1"]["anh"] == ["https://cdn/a.jpg"]
+    assert sp["SP1T"]["ma_dvt_co_ban"] == "SP1"

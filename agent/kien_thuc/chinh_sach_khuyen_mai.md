@@ -12,3 +12,5 @@
 - Trang web KHÔNG ghi An Nhung, không ghi gì nhắc tới anh, không ghi giá vốn, giá sỉ, % lãi, tên khách (tránh khách chụp gửi đối thủ hoặc công ty).
 - Trang ghi: tiêu đề "Ưu đãi dành riêng cho nhà mình", từ ngày… đến ngày…; danh sách: STT, tên hàng, giá chung, khuyến mãi, nhà mình nhận được gì so với giá thường, 3 công dụng chính, ghi chú (cận hạn – xả, hàng về nhiều).
 - Không tự báo giá khuyến mãi cho khách khi anh chưa duyệt chương trình.
+- Trang ưu đãi mỗi món có: ảnh sản phẩm (cắt bỏ logo An Nhung), dùng cho con gì (ghi đủ theo nhãn công ty), 3 công dụng, liều dùng theo mô tả KiotViet. KHÔNG ghi thời gian ngưng thuốc.
+- Mô tả và ảnh lấy mới qua API KiotViet: agent trên Mac ghi tệp kv_san_pham_mo_ta.json vào Google Drive (AnNhungAgent-saoluu) mỗi đêm 23h41.
