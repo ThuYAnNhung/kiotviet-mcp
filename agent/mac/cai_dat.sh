@@ -10,9 +10,12 @@ LOG="$HOME/Library/Logs/annhung-agent.log"
 DATA="$HOME/Library/Application Support/AnNhungAgent"
 
 echo "== 1. Kiểm tra Python 3.11+"
+export PATH="$HOME/.local/bin:$PATH"   # Python cài bằng uv nằm ở đây
 PY="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || true)"
 if [ -z "$PY" ]; then
-  echo "Chưa có Python 3.11+. Cài bằng: brew install python@3.12  rồi chạy lại." ; exit 1
+  echo "Chưa có Python 3.11+. Cài bằng uv (không cần mật khẩu máy):"
+  echo "  curl -LsSf https://astral.sh/uv/install.sh | sh && ~/.local/bin/uv python install 3.12"
+  exit 1
 fi
 
 echo "== 2. Tạo môi trường và cài thư viện"
@@ -29,6 +32,7 @@ if [ ! -f "$REPO/.env" ]; then
   GDRIVE="$(ls -d "$HOME"/Library/CloudStorage/GoogleDrive-*/"My Drive" 2>/dev/null | head -1 || true)"
   [ -z "$GDRIVE" ] && GDRIVE="$(ls -d "$HOME"/Library/CloudStorage/GoogleDrive-*/"Drive của tôi" 2>/dev/null | head -1 || true)"
   if [ -n "$GDRIVE" ]; then
+    sed -i '' '/^BACKUP_DIR=/d' "$REPO/.env"
     echo "BACKUP_DIR=$GDRIVE/AnNhungAgent-saoluu" >> "$REPO/.env"
   fi
   chmod 600 "$REPO/.env"
