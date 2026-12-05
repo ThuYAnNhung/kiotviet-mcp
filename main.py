@@ -37,7 +37,7 @@ def tra_cuu_ton_kho(ten_hoac_ma_san_pham: str) -> str:
         return "Lỗi: Không lấy được token xác thực KiotViet."
 
     headers = {"Retailer": RETAILER, "Authorization": f"Bearer {token}"}
-    url = f"https://public.kiotviet.vn/products?kw={ten_hoac_ma_san_pham}&pageSize=5"
+    url = f"https://public.kiotapi.com/products?kw={ten_hoac_ma_san_pham}&pageSize=5"
     
     try:
         res = requests.get(url, headers=headers, timeout=10)
@@ -67,7 +67,7 @@ def kiem_tra_cong_no_khach_hang(ten_hoac_sdt: str) -> str:
         return "Lỗi xác thực KiotViet."
 
     headers = {"Retailer": RETAILER, "Authorization": f"Bearer {token}"}
-    url = f"https://public.kiotviet.vn/customers?searchText={ten_hoac_sdt}&pageSize=5"
+    url = f"https://public.kiotapi.com/customers?searchText={ten_hoac_sdt}&pageSize=5"
     
     try:
         res = requests.get(url, headers=headers, timeout=10)

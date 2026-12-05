@@ -9,7 +9,7 @@ from . import config
 log = logging.getLogger(__name__)
 
 _token = {"value": None, "het_han": 0.0}
-BASE = "https://public.kiotviet.vn"
+BASE = "https://public.kiotapi.com"
 
 
 def _lay_token() -> str | None:
