@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Viavet Việt Anh – Số liệu đàm phán giá | NPP Thú Y An Nhung</title>
 <style>
-  :root { --xanh:#0f6b4a; --xanh-nhat:#e7f3ee; --chu:#1c2622; --phu:#5b6b65; --vien:#d9e2de; --cam:#b45309; --do:#b42318; }
+  :root { color-scheme:light; --xanh:#0f6b4a; --xanh-nhat:#e7f3ee; --chu:#1c2622; --phu:#5b6b65; --vien:#d9e2de; --cam:#b45309; --do:#b42318; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:"Be Vietnam Pro","Segoe UI",Roboto,Arial,sans-serif; color:var(--chu); background:#f6f8f7; line-height:1.5; }
   header { background:var(--xanh); color:#fff; padding:18px 24px 0; }
@@ -40,12 +40,17 @@
   .tang { color:var(--do); } .giam { color:var(--xanh); }
   .cuon { overflow-x:auto; }
   footer { text-align:center; font-size:12px; color:var(--phu); padding:20px; }
+  .nap { background:#fff8e6; border:1px dashed #e0b44c; border-radius:10px; padding:14px 18px; margin-bottom:18px; }
+  .nap b { color:var(--cam); } .nap label { display:inline-block; margin-top:8px; background:var(--xanh); color:#fff; padding:10px 16px; border-radius:8px; cursor:pointer; font-weight:600; min-height:44px; }
+  .nap input { position:absolute; left:-9999px; } .nap.keo { background:var(--xanh-nhat); }
+  .an { display:none; }
   @media print { nav, .khong-in { display:none; } section.tab { display:block; page-break-after:always; } body { background:#fff; } header { color:#000; background:#fff; } }
 </style>
 </head>
 <body>
 <header>
   <h1>Nhà cung cấp Viavet Việt Anh – số liệu để đàm phán giá</h1>
+  <div class="nguon">Báo cáo nội bộ NPP Thú Y An Nhung, chuẩn bị cho buổi đàm phán giá năm 2027</div>
   <div class="nguon" id="nguon"></div>
   <nav>
     <button class="chon" data-tab="t1">1. Top 20 bán nhiều nhất (số lượng)</button>
@@ -54,8 +59,13 @@
   </nav>
 </header>
 <main>
+  <div class="nap khong-in" id="nap">
+    <b>Đang hiển thị khung báo cáo, chưa có số liệu.</b> Chạy script <code>lay_du_lieu_viavet.py</code> trên máy, rồi bấm nút dưới đây chọn file <code>ket_qua/viavet_2026.json</code> (hoặc kéo thả file vào trang). File chỉ được đọc ngay trên trình duyệt, không gửi đi đâu.<br>
+    <label>Mở file viavet_2026.json<input type="file" id="chon-file" accept=".json,application/json"></label>
+    <span id="loi-file" class="thieu"></span>
+  </div>
   <section class="tab chon" id="t1">
-    <h2>20 mặt hàng Viavet anh bán nhiều nhất theo số lượng</h2>
+    <h2>20 mặt hàng Viavet An Nhung bán nhiều nhất theo số lượng</h2>
     <p class="ghi-chu" id="gc1"></p>
     <div class="cuon"><table id="bang1"></table></div>
   </section>
@@ -67,26 +77,26 @@
   </section>
 
   <section class="tab" id="t3">
-    <h2>A. Con số anh nắm trong tay</h2>
+    <h2>A. Những con số bên mình nắm trong tay</h2>
     <div class="the-wrap" id="the"></div>
 
-    <h2>B. Thông tin anh tự điền (chiết khấu, công nợ, mục tiêu, giá hãng khác)</h2>
+    <h2>B. Gợi ý cho chị: thông tin cần chuẩn bị và cách đặt mục tiêu</h2>
     <div class="khoi" id="tt-anh"></div>
 
     <h2>C. Hàng nên đưa lên bàn đàm phán trước</h2>
-    <p class="ghi-chu">15 mặt hàng anh chi nhiều tiền nhập nhất, kèm dấu hiệu nên ép giá. Mốc "lãi mỏng" em đặt là biên lợi nhuận gộp dưới 15%; anh thấy mốc khác hợp hơn thì báo em sửa.</p>
+    <p class="ghi-chu">15 mặt hàng bên mình chi nhiều tiền nhập nhất. Cột "Giá nhập để lãi 15%" là mức giá cần đạt để biên lợi nhuận gộp (lãi trên giá bán) lên 15%, dùng làm con số mở lời. Mốc 15% là mốc tạm đặt, chị có thể đổi.</p>
     <div class="cuon"><table id="bang3"></table></div>
 
     <h2>D. Những yếu tố cần chuẩn bị trước buổi gặp</h2>
     <div class="khoi">
       <ol>
-        <li><b>Sức mua của anh:</b> tổng tiền nhập năm nay, tăng bao nhiêu so với năm trước, nhập đều mỗi tháng (mục A). Đây là lý lẽ mạnh nhất.</li>
-        <li><b>Vị trí của Viavet trong cửa hàng anh:</b> chiếm bao nhiêu % tiền nhập và doanh thu của anh. Nếu tỷ trọng cao, anh là khách lớn của họ ở khu vực. Đừng để lộ là anh phụ thuộc vào họ.</li>
+        <li><b>Sức mua của An Nhung:</b> tổng tiền nhập năm nay, tăng bao nhiêu so với năm trước, nhập đều mỗi tháng (mục A). Đây là lý lẽ mạnh nhất.</li>
+        <li><b>Vị trí của Viavet ở An Nhung:</b> chiếm bao nhiêu % tiền nhập và doanh thu. Tỷ trọng cao nghĩa là An Nhung là khách lớn của họ ở khu vực, nhưng đừng để lộ là mình phụ thuộc vào họ.</li>
         <li><b>Biên lợi nhuận từng mặt hàng:</b> hàng bán chạy mà lãi mỏng là chỗ ép giá. Hàng lãi tốt thì nên xin thưởng doanh số, hỗ trợ bán hàng thay vì ép giá.</li>
         <li><b>Diễn biến giá nhập trong năm:</b> mặt hàng nào đã tăng giá (cột "Giá nhập đầu → cuối kỳ") thì đòi về giá cũ hoặc xin giữ giá năm 2027.</li>
-        <li><b>Phương án thay thế:</b> giá hàng cùng hoạt chất của hãng khác hoặc NPP khác (mục B). Có phương án thay thế thật thì anh mới dám nói "không". Chỉ đưa ra con số anh có thật, không nói khống.</li>
-        <li><b>Điều kiện ngoài giá:</b> chiết khấu theo bậc doanh số, thưởng quý/năm, hạn thanh toán, đổi trả hàng cận hạn dùng, hàng tặng hoặc khuyến mãi để anh bán sỉ cho đại lý, hỗ trợ kỹ thuật hoặc hội thảo cho trại, giao hàng, giữ giá khi hãng tăng giá.</li>
-        <li><b>Thời điểm:</b> tháng 12 là lúc nhà cung cấp chốt doanh số năm và lên kế hoạch năm 2027. Anh nên chốt điều kiện năm 2027 <u>trước</u> khi họ ra bảng giá mới.</li>
+        <li><b>Phương án thay thế:</b> giá hàng cùng hoạt chất của hãng khác hoặc NPP khác (mục B). Có phương án thay thế thật thì mới dám nói "không". Chỉ đưa ra con số anh có thật, không nói khống.</li>
+        <li><b>Điều kiện ngoài giá:</b> chiết khấu theo bậc doanh số, thưởng quý/năm, hạn thanh toán, đổi trả hàng cận hạn dùng, hàng tặng hoặc khuyến mãi để bán sỉ cho đại lý, hỗ trợ kỹ thuật hoặc hội thảo cho trại, giao hàng, giữ giá khi hãng tăng giá.</li>
+        <li><b>Thời điểm:</b> tháng 12 là lúc nhà cung cấp chốt doanh số năm và lên kế hoạch năm 2027. Nên chốt điều kiện năm 2027 <u>trước</u> khi họ ra bảng giá mới.</li>
         <li><b>Người ra quyết định:</b> hỏi trước ai có quyền duyệt chiết khấu (sale, quản lý vùng hay giám đốc) để nói chuyện đúng người.</li>
       </ol>
     </div>
@@ -94,12 +104,12 @@
     <h2>E. Nên nói gì: kịch bản 5 bước</h2>
     <div class="khoi" id="kich-ban"></div>
 
-    <h2>F. Đổi chác: anh cho gì và đòi lại gì</h2>
+    <h2>F. Đổi chác: mình cho gì và đòi lại gì</h2>
     <p class="ghi-chu">Nguyên tắc: không nhượng bộ không công. Mỗi lần cho thêm phải đi kèm "nếu… thì…".</p>
     <div class="cuon"><table>
-      <tr><th>Anh có thể đưa ra</th><th>Đổi lại anh đòi</th></tr>
+      <tr><th>Mình có thể đưa ra</th><th>Đổi lại mình đòi</th></tr>
       <tr><td>Cam kết doanh số năm 2027 (mốc ở mục G)</td><td>Chiết khấu theo bậc, thưởng cuối năm ghi rõ bằng văn bản</td></tr>
-      <tr><td>Thanh toán sớm hoặc thanh toán ngay</td><td>Chiết khấu thanh toán thêm 1–2% (anh tự cân nhắc mức, em không có số thị trường)</td></tr>
+      <tr><td>Thanh toán sớm hoặc thanh toán ngay</td><td>Chiết khấu thanh toán sớm (chị quyết mức)</td></tr>
       <tr><td>Nhập số lượng lớn một lần, gom đơn theo quý</td><td>Giá theo bậc số lượng, miễn phí vận chuyển</td></tr>
       <tr><td>Đưa hàng mới của Viavet vào danh mục, giới thiệu cho đại lý và trại</td><td>Hàng mẫu, hàng tặng, hỗ trợ hội thảo hoặc kỹ thuật viên</td></tr>
       <tr><td>Ưu tiên Viavet cho các hoạt chất trùng với hãng khác</td><td>Giá ngang hoặc thấp hơn hàng thay thế ở mục B</td></tr>
@@ -111,127 +121,157 @@
 
     <h2>H. Những điều không nên nói</h2>
     <div class="khoi"><ul>
-      <li>Không nói "hàng này khách anh chỉ dùng của Viavet" hay "anh không bỏ được hàng này". Làm vậy là mất đòn bẩy.</li>
-      <li>Không đưa ra con số anh mong muốn trước khi hỏi họ "bên em hỗ trợ được tối đa bao nhiêu?".</li>
-      <li>Không đàm phán lẻ từng mặt hàng. Đàm phán cả gói (giá, chiết khấu, thưởng, hạn nợ, đổi trả) để họ không gỡ lại ở chỗ khác.</li>
-      <li>Không chấp nhận hứa miệng. Mọi điều kiện phải có bảng giá hoặc phụ lục hợp đồng có chữ ký.</li>
-      <li>Không bịa giá đối thủ. Nếu bị kiểm chứng thì mất uy tín cho cả những lần sau.</li>
-    </ul></div>
-
-    <h2>I. Sau buổi gặp</h2>
-    <div class="khoi"><ul>
-      <li>Gửi lại tin nhắn hoặc email tóm tắt những điều đã thống nhất trong ngày.</li>
-      <li>Xin bảng giá 2027 và phụ lục chiết khấu, thưởng có đóng dấu.</li>
-      <li>Hằng quý em có thể đối chiếu giá nhập thực tế trên KiotViet với giá đã chốt, báo ngay khi bị lệch.</li>
-    </ul></div>
-  </section>
-</main>
-<footer>NPP Thú Y An Nhung · 21 Tô Hiệu, TP. Buôn Ma Thuột, Đắk Lắk · "Xây dựng niềm tin – Khẳng định thương hiệu" · Tài liệu nội bộ, chỉ đọc</footer>
-
-<script>
-const D = /*__DU_LIEU__*/null;
+      <li>Không nói "khách bên mình chỉ dùng hàng Viavet" hay "bên mình không bỏ được hàng này". Làm vậy là mất đòn bẩy.</li>
+      <li>Không đưa ra con số mình mong muốn trước kh<script>
+{
+const NHUNG = /*__DU_LIEU__*/null;
 const $ = id => document.getElementById(id);
-const so = (x, le = 0) => (x === null || x === undefined || isNaN(x)) ? "[cần bổ sung]" :
-  Number(x).toLocaleString("en-US", { maximumFractionDigits: le });
-const tien = x => (x === null || x === undefined) ? "[cần bổ sung]" : so(x) + " VNĐ";
-const pt = (a, b) => (b ? ((a - b) / b * 100) : null);
-const ptStr = v => v === null ? "[cần bổ sung]" : (v > 0 ? "+" : "") + so(v, 1) + "%";
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const CHO = "[chờ số liệu]";
+const so = (x, le = 0) => (x === null || x === undefined || isNaN(x)) ? CHO : Number(x).toLocaleString("en-US", { maximumFractionDigits: le });
+const tien = x => (x === null || x === undefined || isNaN(x)) ? CHO : so(x) + " VNĐ";
+const pt = (a, b) => (a && b ? ((a - b) / b * 100) : null);
+const ptStr = v => v === null ? CHO : (v > 0 ? "+" : "") + so(v, 1) + "%";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const thieu = '<span class="thieu">[cần bổ sung]</span>';
-const giaTri = v => (v === undefined || v === null || String(v).trim() === "") ? thieu : esc(v);
+const coGT = v => !(v === undefined || v === null || String(v).trim() === "");
+const BIEN_MUC_TIEU = 15;
 
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button, section.tab").forEach(e => e.classList.remove("chon"));
   b.classList.add("chon"); $(b.dataset.tab).classList.add("chon");
 });
 
-if (!D) {
-  document.querySelector("main").innerHTML = '<p class="thieu">Chưa có dữ liệu. Chạy script lay_du_lieu_viavet.py để tạo trang này.</p>';
-} else {
-  const H = D.hang, T = D.tong;
-  $("nguon").textContent = `Lấy từ KiotViet (API, chỉ đọc) lúc ${D.thoi_diem} · Nhà cung cấp: ${D.ten_ncc} · Kỳ ${D.tu_ngay} – ${D.den_ngay} · Tất cả chi nhánh`;
-  const ghiChu = `Số lượng tính theo đơn vị cơ bản (VD: 1 thùng 40 chai được tính là 40 chai). Doanh thu là doanh thu thuần, đã trừ giảm giá hóa đơn${T.da_tru_tra_hang ? " và hàng khách trả" : ", <b>chưa trừ hàng khách trả</b>"}. Kỳ ${D.tu_ngay} – ${D.den_ngay}.`;
+function hien(D) {
+  const coSo = !!D;
+  D = D || { tong: {}, hang: [], nhap_theo_thang: {}, thong_tin_anh: {} };
+  const H = D.hang || [], T = D.tong || {};
+  $("nguon").textContent = coSo
+    ? `Lấy từ KiotViet (API, chỉ đọc) lúc ${D.thoi_diem} · Nhà cung cấp: ${D.ten_ncc} · Kỳ ${D.tu_ngay} – ${D.den_ngay} · Tất cả chi nhánh`
+    : "Chưa có số liệu: chạy script rồi mở file viavet_2026.json (khung bên dưới)";
+  const rong = cot => `<tr><td colspan="${cot}" class="ghi-chu">${CHO} – chạy script và mở file viavet_2026.json để hiện bảng.</td></tr>`;
+  const ghiChu = coSo ? `Số lượng tính theo đơn vị cơ bản (VD: 1 thùng 40 chai tính là 40 chai). Doanh thu là doanh thu thuần, đã trừ giảm giá hóa đơn${T.da_tru_tra_hang ? " và hàng khách trả" : ", <b>chưa trừ hàng khách trả</b>"}. Kỳ ${esc(D.tu_ngay)} – ${esc(D.den_ngay)}.` : "";
   $("gc1").innerHTML = ghiChu; $("gc2").innerHTML = ghiChu;
 
-  // Tab 1: đơn giản như anh yêu cầu
+  // Tab 1
   const top1 = [...H].sort((a, b) => b.sl_ban - a.sl_ban).slice(0, 20);
   $("bang1").innerHTML = `<tr><th class="so">STT</th><th>Tên hàng</th><th>Quy cách</th><th class="so">SL bán 2026 (doanh thu)</th><th class="so">SL nhập 2026 (tiền nhập)</th></tr>` +
-    top1.map((h, i) => `<tr><td class="so">${i + 1}</td><td>${esc(h.ten)}</td><td>${esc(h.quy_cach)}</td>
+    (top1.length ? top1.map((h, i) => `<tr><td class="so">${i + 1}</td><td>${esc(h.ten)}</td><td>${esc(h.quy_cach)}</td>
       <td class="so"><b>${so(h.sl_ban, 2)}</b> ${esc(h.dvt)}<span class="nho">(${tien(h.doanh_thu)})</span></td>
-      <td class="so">${so(h.sl_nhap, 2)} ${esc(h.dvt)}<span class="nho">(${tien(h.tien_nhap)})</span></td></tr>`).join("");
+      <td class="so">${so(h.sl_nhap, 2)} ${esc(h.dvt)}<span class="nho">(${tien(h.tien_nhap)})</span></td></tr>`).join("") : rong(5));
 
   // Tab 2
   const top2 = [...H].sort((a, b) => b.doanh_thu - a.doanh_thu).slice(0, 20);
   $("bang2").innerHTML = `<tr><th class="so">STT</th><th>Tên hàng</th><th>Quy cách</th><th class="so">Doanh thu 2026 (SL bán)</th><th class="so">Tiền nhập 2026 (SL nhập)</th><th class="so">Biên LN gộp</th></tr>` +
-    top2.map((h, i) => `<tr><td class="so">${i + 1}</td><td>${esc(h.ten)}</td><td>${esc(h.quy_cach)}</td>
+    (top2.length ? top2.map((h, i) => `<tr><td class="so">${i + 1}</td><td>${esc(h.ten)}</td><td>${esc(h.quy_cach)}</td>
       <td class="so"><b>${tien(h.doanh_thu)}</b><span class="nho">(${so(h.sl_ban, 2)} ${esc(h.dvt)})</span></td>
       <td class="so">${tien(h.tien_nhap)}<span class="nho">(${so(h.sl_nhap, 2)} ${esc(h.dvt)})</span></td>
-      <td class="so">${h.bien_ln === null ? "[cần bổ sung]" : so(h.bien_ln, 1) + "%"}</td></tr>`).join("");
+      <td class="so">${h.bien_ln === null ? thieu : so(h.bien_ln, 1) + "%"}</td></tr>`).join("") : rong(6));
 
-  // Tab 3 – A. Thẻ số liệu
-  const dtViavet = H.reduce((s, h) => s + h.doanh_thu, 0);
-  const soThang = Object.keys(D.nhap_theo_thang).length || 1;
+  // A. Thẻ số liệu
+  const dtViavet = H.reduce((s, h) => s + (h.doanh_thu || 0), 0);
+  const soThang = Object.keys(D.nhap_theo_thang || {}).length || 1;
   const tangNam = pt(T.nhap_viavet, T.nhap_viavet_nam_truoc);
-  const conNo = (T.nhap_viavet || 0) - (T.da_tra_viavet || 0);
   const the = [
-    ["Tổng tiền nhập Viavet", tien(T.nhap_viavet), `${so(T.so_phieu_nhap)} phiếu nhập, TB ${tien((T.nhap_viavet || 0) / soThang)}/tháng`],
+    ["Tổng tiền nhập Viavet", tien(T.nhap_viavet), coSo ? `${so(T.so_phieu_nhap)} phiếu nhập, TB ${tien((T.nhap_viavet || 0) / soThang)}/tháng` : ""],
     ["So với cùng kỳ năm trước", ptStr(tangNam), `Cùng kỳ năm trước: ${tien(T.nhap_viavet_nam_truoc)}`],
-    ["Viavet chiếm trong tổng tiền nhập", T.nhap_tat_ca_ncc ? so(T.nhap_viavet / T.nhap_tat_ca_ncc * 100, 1) + "%" : "[cần bổ sung]", `Tổng nhập mọi NCC: ${tien(T.nhap_tat_ca_ncc)}`],
-    ["Doanh thu bán hàng Viavet", tien(dtViavet), T.doanh_thu_tat_ca ? `= ${so(dtViavet / T.doanh_thu_tat_ca * 100, 1)}% doanh thu cửa hàng` : ""],
-    ["Số mặt hàng Viavet anh kinh doanh", so(H.length), `Top 20 doanh thu chiếm ${dtViavet ? so(top2.reduce((s, h) => s + h.doanh_thu, 0) / dtViavet * 100, 1) : "?"}% doanh thu Viavet`],
-    ["Còn nợ theo phiếu nhập", tien(conNo), "Tính từ phiếu nhập kỳ này, chưa trừ trả hàng nhập, cần đối chiếu với KiotViet"],
+    ["Viavet chiếm trong tổng tiền nhập", T.nhap_tat_ca_ncc ? so(T.nhap_viavet / T.nhap_tat_ca_ncc * 100, 1) + "%" : CHO, `Tổng nhập mọi NCC: ${tien(T.nhap_tat_ca_ncc)}`],
+    ["Doanh thu bán hàng Viavet", coSo ? tien(dtViavet) : CHO, T.doanh_thu_tat_ca ? `= ${so(dtViavet / T.doanh_thu_tat_ca * 100, 1)}% doanh thu cửa hàng` : ""],
+    ["Số mặt hàng Viavet đang kinh doanh", coSo ? so(H.length) : CHO, coSo && dtViavet ? `Top 20 doanh thu chiếm ${so(top2.reduce((s, h) => s + h.doanh_thu, 0) / dtViavet * 100, 1)}% doanh thu Viavet` : ""],
+    ["Còn nợ theo phiếu nhập", coSo ? tien((T.nhap_viavet || 0) - (T.da_tra_viavet || 0)) : CHO, "Chưa trừ trả hàng nhập, cần đối chiếu với KiotViet trước khi dùng"],
   ];
   $("the").innerHTML = the.map(t => `<div class="the"><div class="nhan">${t[0]}</div><div class="so-lon">${t[1]}</div><div class="nho">${t[2]}</div></div>`).join("");
 
-  // B. Thông tin anh điền
-  const A = D.thong_tin_anh || {};
-  const mucTieu = (A.muc_tieu || []).filter(x => String(x).trim());
-  const giaKhac = (A.gia_hang_khac || []).filter(x => x && x.mat_hang_viavet);
-  $("tt-anh").innerHTML = `<ul>
-    <li>Chiết khấu đang được hưởng: ${giaTri(A.chiet_khau_hien_tai)}</li>
-    <li>Thưởng doanh số hiện tại: ${giaTri(A.thuong_doanh_so_hien_tai)}</li>
-    <li>Hạn thanh toán hiện tại: ${giaTri(A.han_thanh_toan_hien_tai)}</li>
-    <li>Công nợ với Viavet hiện tại: ${giaTri(A.cong_no_viavet_hien_tai)}</li>
-    <li>Mục tiêu của buổi đàm phán: ${mucTieu.length ? "<ol>" + mucTieu.map(m => `<li>${esc(m)}</li>`).join("") + "</ol>" : thieu}</li></ul>
-    <h3>Giá hàng thay thế (đối trọng)</h3>` + (giaKhac.length ? `<table><tr><th>Hàng Viavet</th><th>Hàng thay thế</th><th>NCC</th><th class="so">Giá nhập</th><th>Ghi chú</th></tr>` +
-      giaKhac.map(g => `<tr><td>${esc(g.mat_hang_viavet)}</td><td>${giaTri(g.hang_thay_the)}</td><td>${giaTri(g.nha_cung_cap)}</td><td class="so">${giaTri(g.gia_nhap)}</td><td>${esc(g.ghi_chu)}</td></tr>`).join("") + "</table>"
-      : `<p>${thieu} – anh điền vào file thong_tin_dam_phan.json rồi chạy lại script.</p>`);
-
-  // C. Hàng ưu tiên
-  const top3 = [...H].sort((a, b) => b.tien_nhap - a.tien_nhap).slice(0, 15);
-  $("bang3").innerHTML = `<tr><th class="so">STT</th><th>Tên hàng</th><th class="so">Tiền nhập</th><th class="so">Giá nhập đầu → cuối kỳ</th><th class="so">Giá bán TB</th><th class="so">Biên LN</th><th>Dấu hiệu</th></tr>` +
-    top3.map((h, i) => {
-      const doiGia = pt(h.gia_nhap_cuoi, h.gia_nhap_dau);
+  // C. Hàng ưu tiên (tính trước để dùng cho B)
+  const top3 = [...H].sort((a, b) => b.tien_nhap - a.tien_nhap).slice(0, 15).map(h => {
+    const giaMT = h.gia_ban_tb ? h.gia_ban_tb * (1 - BIEN_MUC_TIEU / 100) : null;
+    const canGiam = giaMT && h.gia_nhap_tb && h.gia_nhap_tb > giaMT ? (h.gia_nhap_tb - giaMT) / h.gia_nhap_tb * 100 : 0;
+    return { ...h, giaMT, canGiam, doiGia: pt(h.gia_nhap_cuoi, h.gia_nhap_dau) };
+  });
+  $("bang3").innerHTML = `<tr><th class="so">STT</th><th>Tên hàng</th><th class="so">Tiền nhập</th><th class="so">Giá nhập đầu → cuối kỳ</th><th class="so">Giá bán TB</th><th class="so">Biên LN</th><th class="so">Giá nhập để lãi ${BIEN_MUC_TIEU}%</th><th>Dấu hiệu</th></tr>` +
+    (top3.length ? top3.map((h, i) => {
       const tag = [];
-      if (h.bien_ln !== null && h.bien_ln < 15) tag.push('<span class="nhan-tag do">Lãi mỏng – ép giá</span>');
-      if (doiGia !== null && doiGia > 0.5) tag.push(`<span class="nhan-tag do">Đã tăng ${so(doiGia, 1)}% – đòi giá cũ</span>`);
-      if (h.ncc_khac.length) tag.push(`<span class="nhan-tag">Có nhập từ ${esc(h.ncc_khac.join(", "))}</span>`);
+      if (h.bien_ln !== null && h.bien_ln < BIEN_MUC_TIEU) tag.push('<span class="nhan-tag do">Lãi mỏng – ép giá</span>');
+      if (h.doiGia !== null && h.doiGia > 0.5) tag.push(`<span class="nhan-tag do">Đã tăng ${so(h.doiGia, 1)}% – đòi giá cũ</span>`);
+      if ((h.ncc_khac || []).length) tag.push(`<span class="nhan-tag">Có nhập từ ${esc(h.ncc_khac.join(", "))}</span>`);
       if (h.bien_ln !== null && h.bien_ln >= 30) tag.push('<span class="nhan-tag xanh">Lãi tốt – xin thưởng doanh số</span>');
       return `<tr><td class="so">${i + 1}</td><td>${esc(h.ten)}<span class="nho">${esc(h.quy_cach)} · nhập ${so(h.so_lan_nhap)} lần</span></td>
         <td class="so">${tien(h.tien_nhap)}</td>
-        <td class="so">${so(h.gia_nhap_dau)} → ${so(h.gia_nhap_cuoi)}<span class="nho ${doiGia > 0 ? "tang" : "giam"}">${doiGia === null ? "" : ptStr(doiGia)}</span></td>
-        <td class="so">${so(h.gia_ban_tb)}</td><td class="so">${h.bien_ln === null ? "[cần bổ sung]" : so(h.bien_ln, 1) + "%"}</td><td>${tag.join(" ") || "–"}</td></tr>`;
-    }).join("");
+        <td class="so">${so(h.gia_nhap_dau)} → ${so(h.gia_nhap_cuoi)}<span class="nho ${h.doiGia > 0 ? "tang" : "giam"}">${h.doiGia === null ? "" : ptStr(h.doiGia)}</span></td>
+        <td class="so">${so(h.gia_ban_tb)}</td><td class="so">${h.bien_ln === null ? thieu : so(h.bien_ln, 1) + "%"}</td>
+        <td class="so">${h.canGiam > 0 ? `<b>${so(h.giaMT)}</b><span class="nho tang">cần giảm ${so(h.canGiam, 1)}%</span>` : '<span class="nho">đã đạt</span>'}</td>
+        <td>${tag.join(" ") || "–"}</td></tr>`;
+    }).join("") : rong(8));
 
-  // E. Kịch bản nói, chèn số thật
-  const ten3 = top3.slice(0, 3).map(h => h.ten).join(", ");
+  // B. Gợi ý cho chị
+  const A = D.thong_tin_anh || {};
+  const da = v => coGT(v) ? `<b>${esc(v)}</b>` : '<span class="ghi-chu">chưa điền</span>';
+  const lamMong = top3.filter(h => h.canGiam > 0).slice(0, 5);
+  const mucTieu = (A.muc_tieu || []).filter(coGT);
+  const giaKhac = (A.gia_hang_khac || []).filter(x => x && coGT(x.mat_hang_viavet));
+  $("tt-anh").innerHTML = `<div class="cuon"><table>
+    <tr><th>Cần nắm</th><th>Xem ở đâu</th><th>Gợi ý đặt mục tiêu</th><th>Đã có</th></tr>
+    <tr><td>Chiết khấu đang được hưởng</td><td>Hợp đồng, chính sách 2026 của Viavet, hóa đơn mua hàng</td><td>Đặt 3 mức: <b>mở lời</b> (cao nhất) – <b>mong muốn</b> – <b>mức rút lui</b> (thấp hơn thì không ký). Viết ra giấy trước buổi gặp.</td><td>${da(A.chiet_khau_hien_tai)}</td></tr>
+    <tr><td>Thưởng doanh số</td><td>Chính sách thưởng năm 2026</td><td>Xin chia thưởng theo quý, gắn với mốc doanh số ở mục G.</td><td>${da(A.thuong_doanh_so_hien_tai)}</td></tr>
+    <tr><td>Hạn thanh toán</td><td>Điều khoản hợp đồng</td><td>Đang trả ngay thì đổi lấy chiết khấu thanh toán. Đang được nợ thì xin kéo dài thêm, đổi lại cam kết trả đúng hạn.</td><td>${da(A.han_thanh_toan_hien_tai)}</td></tr>
+    <tr><td>Công nợ hiện tại với Viavet</td><td>KiotViet → Nhà cung cấp → Viavet Việt Anh (cột Nợ cần trả)</td><td>Thanh toán gọn trước buổi gặp: mình là khách uy tín thì dễ xin ưu đãi hơn.</td><td>${da(A.cong_no_viavet_hien_tai)}</td></tr>
+    <tr><td>Giá hàng thay thế cùng hoạt chất</td><td>Báo giá của NPP hoặc hãng khác</td><td>Chỉ đưa giá có báo giá thật. Mỗi mặt hàng chủ lực nên có ít nhất 1 phương án thay thế.</td><td>${giaKhac.length ? giaKhac.length + " mặt hàng" : da("")}</td></tr>
+    <tr><td>Mức giảm giá muốn đạt</td><td>Bảng mục C, cột "Giá nhập để lãi ${BIEN_MUC_TIEU}%"</td><td>${lamMong.length ? "Các mã nên đòi giảm trước: " + lamMong.map(h => `${esc(h.ten)} (giảm ${so(h.canGiam, 1)}%)`).join("; ") + "." : "Mặt hàng lãi mỏng sẽ hiện ở đây khi có số liệu."}</td><td>${mucTieu.length ? mucTieu.map(esc).join("<br>") : da("")}</td></tr>
+  </table></div>` + (giaKhac.length ? `<h3>Giá hàng thay thế đã có</h3><div class="cuon"><table><tr><th>Hàng Viavet</th><th>Hàng thay thế</th><th>NCC</th><th class="so">Giá nhập</th><th>Ghi chú</th></tr>` +
+      giaKhac.map(g => `<tr><td>${esc(g.mat_hang_viavet)}</td><td>${coGT(g.hang_thay_the) ? esc(g.hang_thay_the) : thieu}</td><td>${coGT(g.nha_cung_cap) ? esc(g.nha_cung_cap) : thieu}</td><td class="so">${coGT(g.gia_nhap) ? esc(g.gia_nhap) : thieu}</td><td>${esc(g.ghi_chu)}</td></tr>`).join("") + "</table></div>" : "");
+
+  // E. Kịch bản nói
+  const ten3 = lamMong.length ? lamMong.slice(0, 3).map(h => esc(h.ten)).join(", ") : (top3.length ? top3.slice(0, 3).map(h => esc(h.ten)).join(", ") : "[3 mã chủ lực ở mục C]");
   $("kich-ban").innerHTML = `
     <h3>Bước 1 – Mở đầu bằng quan hệ và con số</h3>
-    <div class="cau">"Năm nay bên anh nhập của Viavet ${tien(T.nhap_viavet)}${tangNam !== null ? `, ${tangNam >= 0 ? "tăng" : "giảm"} ${so(Math.abs(tangNam), 1)}% so với năm ngoái` : ""}, đều đặn mỗi tháng. Anh muốn năm 2027 làm lớn hơn với bên em, nên hôm nay mình bàn điều kiện cho cả năm."</div>
+    <div class="cau">"Năm nay An Nhung nhập của Viavet ${tien(T.nhap_viavet)}${tangNam !== null ? `, ${tangNam >= 0 ? "tăng" : "giảm"} ${so(Math.abs(tangNam), 1)}% so với năm ngoái` : ""}, nhập đều mỗi tháng. Bên mình muốn năm 2027 làm lớn hơn với Viavet, nên hôm nay mình bàn điều kiện cho cả năm."</div>
     <h3>Bước 2 – Hỏi trước, đừng ra giá trước</h3>
-    <div class="cau">"Với doanh số như vậy, chính sách năm 2027 bên em hỗ trợ được tối đa cho đại lý cỡ bên anh là gì: chiết khấu, thưởng, hạn nợ?"</div>
+    <div class="cau">"Với doanh số như vậy, chính sách năm 2027 bên em hỗ trợ được tối đa cho đại lý cỡ An Nhung là gì: chiết khấu, thưởng, hạn nợ?"</div>
     <p>Lắng nghe, ghi lại đầy đủ. Đề nghị đầu tiên của họ chưa phải mức cuối.</p>
-    <h3>Bước 3 – Đưa ra đề nghị của anh, cao hơn mức anh sẵn sàng chốt</h3>
-    <div class="cau">"Các mã chủ lực như ${esc(ten3)} bên anh bán ra nhiều nhất nhưng lãi rất mỏng. Anh cần giá tốt hơn ở các mã này thì mới đẩy mạnh tiếp được."</div>
-    <p>Đưa bảng mục C và giá hàng thay thế (mục B) nếu có. Nói đúng con số, không phóng đại.</p>
+    <h3>Bước 3 – Đưa ra đề nghị của mình, cao hơn mức sẵn sàng chốt</h3>
+    <div class="cau">"Các mã chủ lực như ${ten3} bên mình bán ra nhiều nhưng lãi rất mỏng. Cần giá tốt hơn ở các mã này thì bên mình mới đẩy mạnh tiếp được."</div>
+    <p>Đưa bảng mục C (cột "Giá nhập để lãi ${BIEN_MUC_TIEU}%") và giá hàng thay thế nếu có. Nói đúng con số, không phóng đại.</p>
     <h3>Bước 4 – Đổi chác theo kiểu "nếu… thì…"</h3>
-    <div class="cau">"Nếu bên anh cam kết doanh số năm 2027 ở mức [mục G] và thanh toán đúng hạn, thì bên em cho anh chiết khấu bậc [cần bổ sung]% và thưởng cuối năm được không?"</div>
+    <div class="cau">"Nếu bên mình cam kết doanh số năm 2027 ở mức [mục G] và thanh toán đúng hạn, thì bên em cho chiết khấu bậc [mức chị chọn] và thưởng cuối năm được không?"</div>
     <p>Khi họ nói "không được", hỏi tiếp: "Vậy bên em làm được gì thêm?" rồi im lặng chờ họ trả lời.</p>
     <h3>Bước 5 – Chốt bằng văn bản</h3>
-    <div class="cau">"Mình thống nhất vậy nhé. Em gửi anh bảng giá và phụ lục chính sách 2027 có đóng dấu trong tuần này nhé."</div>`;
+    <div class="cau">"Mình thống nhất vậy nhé. Em gửi bảng giá và phụ lục chính sách 2027 có đóng dấu trong tuần này nhé."</div>`;
 
   // G. Mốc cam kết
-  const soNgay = (() => { const [d1, m1, y1] = D.tu_ngay.split("/"), [d2, m2, y2] = D.den_ngay.split("/");
+  let caNam = null, soNgay = null;
+  if (coSo) {
+    const [d1, m1, y1] = D.tu_ngay.split("/"), [d2, m2, y2] = D.den_ngay.split("/");
+    soNgay = Math.max(1, Math.round((new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 864e5) + 1);
+    caNam = (T.nhap_viavet || 0) * 365 / soNgay;
+  }
+  $("moc").innerHTML = `<p>Tiền nhập Viavet quy ra cả năm${soNgay ? ` (tính theo ${so(soNgay)} ngày đã qua)` : ""}: <b>${tien(caNam)}</b>.</p>
+    <div class="cuon"><table><tr><th>Mốc</th><th class="so">Doanh số nhập năm 2027</th><th>Đòi lại (chị quyết mức)</th></tr>
+    <tr><td>Giữ như năm nay</td><td class="so">${tien(caNam)}</td><td>Giữ giá 2026, không tăng giá cả năm</td></tr>
+    <tr><td>Tăng 10%</td><td class="so">${tien(caNam && caNam * 1.1)}</td><td>Chiết khấu bậc 1: ${thieu}</td></tr>
+    <tr><td>Tăng 20%</td><td class="so">${tien(caNam && caNam * 1.2)}</td><td>Chiết khấu bậc 2 + thưởng năm: ${thieu}</td></tr></table></div>
+    <p class="ghi-chu">Chỉ cam kết mức chắc chắn đạt được. Nên chia thưởng theo quý để không phải chờ đến cuối năm.</p>`;
+}
+
+// Nạp file JSON (đọc tại chỗ, không gửi đi đâu)
+function docFile(f) {
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const d = JSON.parse(r.result);
+      if (!Array.isArray(d.hang) || !d.tong) throw new Error("không đúng file");
+      hien(d); $("nap").classList.add("an");
+    } catch (e) { $("loi-file").textContent = " File không đúng. Chọn file ket_qua/viavet_2026.json do script tạo ra."; }
+  };
+  r.readAsText(f, "utf-8");
+}
+$("chon-file").onchange = e => docFile(e.target.files[0]);
+document.addEventListener("dragover", e => { e.preventDefault(); $("nap").classList.add("keo"); });
+document.addEventListener("drop", e => { e.preventDefault(); $("nap").classList.remove("keo"); docFile(e.dataTransfer.files[0]); });
+
+hien(NHUNG);
+if (NHUNG) $("nap").classList.add("an");
+}
+</script>gay.split("/"), [d2, m2, y2] = D.den_ngay.split("/");
     return Math.max(1, (new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 864e5 + 1); })();
   const caNam = (T.nhap_viavet || 0) * 365 / soNgay;
   $("moc").innerHTML = `<p>Tiền nhập Viavet quy ra cả năm (tính theo ${so(soNgay)} ngày đã qua): <b>${tien(caNam)}</b>.</p>
