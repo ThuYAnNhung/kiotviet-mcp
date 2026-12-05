@@ -97,6 +97,10 @@ def doc_ngay_api(chuoi):
 _token = {"gia_tri": None}
 
 
+class LoiDuLieu(Exception):
+    """KiotViet trả lỗi 4xx (hàng đã xóa, phiếu không tồn tại...): bỏ qua, không thử lại."""
+
+
 def lay_token() -> str:
     """Xin token truy cập bằng Client ID / Client Secret."""
     try:
@@ -126,7 +130,8 @@ def goi_api(duong_dan: str, tham_so: dict | None = None) -> dict:
                 ghi_log(f"⏳ {duong_dan}: mã {r.status_code}, chờ {cho} giây rồi thử lại (lần {lan})")
                 time.sleep(cho)
                 continue
-            r.raise_for_status()
+            if 400 <= r.status_code < 500:      # lỗi dữ liệu (VD hàng đã xóa) -> không thử lại
+                raise LoiDuLieu(f"{duong_dan}: mã {r.status_code} {r.text[:120]}")
             return r.json()
         except requests.RequestException as e:
             ghi_log(f"⚠️ {duong_dan}: lỗi mạng {e}, thử lại lần {lan}")
