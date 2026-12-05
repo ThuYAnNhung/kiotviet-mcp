@@ -71,12 +71,20 @@ def _chay_cong_cu(ten: str, dau_vao: dict) -> tuple[str, bool]:
         return f"Lỗi khi tra cứu: {e}", True
 
 
-def doc_kien_thuc() -> str:
-    """Ghép các file .md trong agent/kien_thuc/ (thông tin cửa hàng, chính sách...)."""
-    phan = []
-    for f in sorted(config.KIEN_THUC_DIR.glob("*.md")):
-        phan.append(f"## {f.stem}\n{f.read_text(encoding='utf-8')}")
-    return "\n\n".join(phan)
+# Mỗi lệnh chỉ đọc tệp của nó (đỡ tốn lượt dùng, và /khach không bao giờ thấy chính sách giá vốn)
+KIEN_THUC_THEO_LENH = {
+    "bacsi": ["bacsi.md"],
+    "tra_loi_khach": ["khach.md"],
+    "dang_bai": ["dang_bai.md"],
+    "khuyen_mai": ["khuyen_mai.md"],
+}
+
+
+def doc_kien_thuc(chuc_nang: str = "khac") -> str:
+    """Ghép kiến thức chung (agent/kien_thuc/chung/*.md) với tệp riêng của lệnh đang chạy."""
+    tep = sorted((config.KIEN_THUC_DIR / "chung").glob("*.md"))
+    tep += [config.KIEN_THUC_DIR / t for t in KIEN_THUC_THEO_LENH.get(chuc_nang, [])]
+    return "\n\n".join(f"## {f.stem}\n{f.read_text(encoding='utf-8')}" for f in tep if f.exists())
 
 
 THU_MUC_REPO = Path(__file__).resolve().parent.parent
@@ -91,7 +99,7 @@ def _van_ban(tin_nhan: str | list) -> str:
 def _hoi_qua_goi(he_thong: str, tin_nhan: str | list, *, dung_kho: bool, chuc_nang: str,
                  schema: dict | None = None) -> dict:
     """Chạy Claude Code (`claude -p`) bằng gói Claude của anh. Chỉ cho phép đúng 1 lệnh tra kho (chỉ đọc)."""
-    he_thong = he_thong + "\n\n# KIẾN THỨC CỬA HÀNG\n" + doc_kien_thuc()
+    he_thong = he_thong + "\n\n# KIẾN THỨC CỬA HÀNG\n" + doc_kien_thuc(chuc_nang)
     lenh = [
         config.CLAUDE_BIN, "-p", "--output-format", "json", "--model", model_hien_tai(),
         "--effort", config.CLAUDE_EFFORT, "--no-session-persistence", "--strict-mcp-config",
@@ -138,7 +146,7 @@ def hoi_claude(
     system = [
         {
             "type": "text",
-            "text": he_thong + "\n\n# KIẾN THỨC CỬA HÀNG\n" + doc_kien_thuc(),
+            "text": he_thong + "\n\n# KIẾN THỨC CỬA HÀNG\n" + doc_kien_thuc(chuc_nang),
             "cache_control": {"type": "ephemeral"},
         }
     ]
@@ -196,7 +204,7 @@ def hoi_claude_json(he_thong: str, tin_nhan: str, schema: dict, chuc_nang: str =
     res =_client.beta.messages.create(
         model=model_hien_tai(),
         max_tokens=16000,
-        system=he_thong + "\n\n# KIẾN THỨC CỬA HÀNG\n" + doc_kien_thuc(),
+        system=he_thong + "\n\n# KIẾN THỨC CỬA HÀNG\n" + doc_kien_thuc(chuc_nang),
         messages=[{"role": "user", "content": tin_nhan}],
         output_config={"effort": config.CLAUDE_EFFORT, "format": {"type": "json_schema", "schema": schema}},
         betas=["server-side-fallback-2026-07-01"],

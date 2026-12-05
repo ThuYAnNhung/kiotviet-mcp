@@ -14,16 +14,9 @@ from ..kenh import telegram
 
 log = logging.getLogger(__name__)
 
-HE_THONG = """Bạn là người viết nội dung Facebook cho An Nhung (thuốc thú y).
-Viết bài bán hàng/giáo dục cho người chăn nuôi, giọng gần gũi, đáng tin, đúng chuyên môn.
-
-CẤU TRÚC BÀI (150–250 chữ, văn bản thuần, xuống dòng rõ ràng, emoji vừa phải):
-- Câu mở đầu đánh vào vấn đề người chăn nuôi hay gặp.
-- Giới thiệu sản phẩm: công dụng chính, đối tượng dùng, điểm nổi bật. Chỉ dùng thông tin có trong dữ liệu sản phẩm
-  và kiến thức chung chắc chắn. Không bịa thành phần, liều lượng, cam kết "khỏi 100%".
-- Mẹo chăn nuôi ngắn liên quan.
-- Lời kêu gọi: nhắn tin Page hoặc gọi hotline (lấy từ kiến thức cửa hàng).
-- Không ghi giá trừ khi được yêu cầu."""
+HE_THONG = """Bạn viết bài Facebook Page cho NPP Thú Y An Nhung.
+Làm đúng theo phần "dang_bai" trong kiến thức cửa hàng (cấu trúc, giọng văn, tự kiểm).
+Chỉ dùng thông tin sản phẩm được cung cấp và kiến thức chuyên môn chắc chắn; không bịa thành phần, liều."""
 
 SCHEMA = {
     "type": "object",

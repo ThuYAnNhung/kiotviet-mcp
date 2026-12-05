@@ -191,3 +191,16 @@ def test_hoi_qua_goi_claude_code(monkeypatch):
     assert lenh[lenh.index("--tools") + 1] == "Bash"
     assert lenh[lenh.index("--allowedTools") + 1].endswith("-m agent.tra_kho:*)")
     assert lenh[lenh.index("--permission-mode") + 1] == "dontAsk"
+
+
+def test_kien_thuc_rieng_tung_lenh():
+    """/khach không thấy chính sách giá vốn; /bacsi có phác đồ chuẩn; lệnh nào cũng có thông tin cửa hàng."""
+    from agent import brain
+
+    khach = brain.doc_kien_thuc("tra_loi_khach")
+    bacsi = brain.doc_kien_thuc("bacsi")
+    assert "21 Tô Hiệu" in khach and "21 Tô Hiệu" in bacsi
+    assert "Lợi nhuận sau khuyến mãi" not in khach
+    assert "Chính sách giá khuyến mãi" not in khach
+    assert "KHÁNG SINH + BỔ TRỢ + HẠ SỐT + PHỤC HỒI" in bacsi
+    assert "amox = amoxicillin" in khach and "amox" not in bacsi
