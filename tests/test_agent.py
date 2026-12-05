@@ -112,12 +112,43 @@ def test_dang_bai_facebook(moi_truong):
 
 def test_nguoi_la_khong_dieu_khien_duoc(moi_truong):
     with patch.object(brain._client.beta.messages, "create") as goi:
-        dieu_khien.xu_ly_update({"message": {"chat": {"id": 222}, "text": "/thuy gà ốm"}})
+        dieu_khien.xu_ly_update({"message": {"chat": {"id": 222}, "text": "/bacsi gà ốm"}})
     goi.assert_not_called()
 
 
-def test_lenh_thuy(moi_truong):
+def test_lenh_bacsi(moi_truong):
     with patch.object(brain._client.beta.messages, "create",
                       return_value=_res("end_turn", [_block(type="text", text="1. Tóm tắt ca...")])):
-        dieu_khien.xu_ly_update({"message": {"chat": {"id": 111}, "text": "/thuy gà 20 ngày phân máu"}})
+        dieu_khien.xu_ly_update({"message": {"chat": {"id": 111}, "text": "/bacsi gà 20 ngày phân máu"}})
     assert any("TƯ VẤN THÚ Y" in t for t in _tin_tg(moi_truong))
+
+
+def test_model_va_chi_phi(moi_truong):
+    dieu_khien.xu_ly_update({"message": {"chat": {"id": 111}, "text": "/model sonnet"}})
+    assert brain.model_hien_tai() == "claude-sonnet-5-5"
+    usage = SimpleNamespace(input_tokens=1000, output_tokens=500, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+    res = SimpleNamespace(stop_reason="end_turn", model="claude-sonnet-5-5", usage=usage,
+                          content=[_block(type="text", text="ok")])
+    with patch.object(brain._client.beta.messages, "create", return_value=res) as goi:
+        brain.hoi_claude("sys", "hi", chuc_nang="bacsi")
+    assert goi.call_args.kwargs["model"] == "claude-sonnet-5-5"
+    dieu_khien.xu_ly_update({"message": {"chat": {"id": 111}, "text": "/chiphi"}})
+    bao_cao = _tin_tg(moi_truong)[-1]
+    assert "Bác sĩ (claude-sonnet-5-5): 1 lần" in bao_cao
+    dieu_khien.xu_ly_update({"message": {"chat": {"id": 111}, "text": "/model opus"}})
+    assert brain.model_hien_tai() == "claude-opus-5-5"
+
+
+def test_khong_tu_dang_bai_mac_dinh():
+    from agent import config
+    assert config.DANG_BAI_TU_DONG is False
+
+
+def test_polling_goi_xu_ly():
+    updates = [{"ok": True, "result": [{"update_id": 7, "message": {"chat": {"id": 111}, "text": "/help"}}]}]
+    nhan = []
+    p = telegram.ChayPolling(lambda u: (nhan.append(u), p.dung()))
+    fake = SimpleNamespace(json=lambda: updates.pop(0) if updates else {"result": []})
+    with patch("agent.kenh.telegram.requests.post", return_value=fake):
+        p.run()
+    assert nhan and nhan[0]["update_id"] == 7

@@ -1,4 +1,7 @@
-"""CHỨC NĂNG 3: Đăng bài Facebook Page mỗi ngày.
+"""CHỨC NĂNG 3: Soạn bài Facebook Page (lệnh /dangbai).
+
+Lịch tự đăng mỗi ngày TẮT mặc định (DANG_BAI_TU_DONG=0) vì anh đã có tác vụ 1h42 + GitHub
+đăng 5 bài/ngày; bật thêm sẽ trùng.
 
 Mỗi sáng: chọn 1 sản phẩm còn hàng (chưa đăng trong 30 ngày) từ KiotViet → Claude viết bài
 → gửi Telegram cho anh duyệt → bấm ✅ thì đăng lên Page (kèm ảnh sản phẩm nếu có).
@@ -64,7 +67,7 @@ def soan_bai(chu_de: str = "") -> None:
             telegram.gui("⚠️ Hôm nay không tìm được sản phẩm còn hàng để đăng bài.")
             return
 
-        bai = brain.hoi_claude_json(HE_THONG, yeu_cau, SCHEMA)
+        bai = brain.hoi_claude_json(HE_THONG, yeu_cau, SCHEMA, chuc_nang="dang_bai")
         noi_dung = bai["noi_dung"].strip() + "\n\n" + " ".join(bai["hashtag"])
         bn_id = storage.tao_ban_nhap(
             "dang_bai",

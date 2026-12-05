@@ -4,7 +4,7 @@ import logging
 
 import anthropic
 
-from . import config, kiotviet
+from . import config, kiotviet, storage
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +32,32 @@ CONG_CU = [
 ]
 
 
+MODEL_TAT = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5"}
+# Giá USD / 1 triệu token: (vào, ra, đọc cache, ghi cache)
+BANG_GIA = {"claude-opus-5-5": (4.0, 20.0, 0.20, 5.0), "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.5)}
+
+
+def model_hien_tai() -> str:
+    """Model đang dùng: anh đổi bằng lệnh /model trên Telegram, không cần cài lại."""
+    return storage.kv_get("model") or config.CLAUDE_MODEL
+
+
+def _ghi_chi_phi(res, chuc_nang: str) -> None:
+    try:
+        u = res.usage
+        storage.ghi_su_dung(
+            res.model or model_hien_tai(), chuc_nang, u.input_tokens or 0, u.output_tokens or 0,
+            getattr(u, "cache_read_input_tokens", 0) or 0, getattr(u, "cache_creation_input_tokens", 0) or 0,
+        )
+    except Exception:  # noqa: BLE001
+        log.warning("Không ghi được chi phí", exc_info=True)
+
+
+def uoc_tinh_usd(dong: dict) -> float:
+    gia = BANG_GIA.get(dong["model"], BANG_GIA["claude-opus-5-5"])
+    return (dong["vao"] * gia[0] + dong["ra"] * gia[1] + dong["cache_doc"] * gia[2] + dong["cache_ghi"] * gia[3]) / 1e6
+
+
 def _chay_cong_cu(ten: str, dau_vao: dict) -> tuple[str, bool]:
     try:
         if ten == "tra_cuu_kho":
@@ -50,7 +76,9 @@ def doc_kien_thuc() -> str:
     return "\n\n".join(phan)
 
 
-def hoi_claude(he_thong: str, tin_nhan: str | list, *, dung_kho: bool = True, max_vong: int = 6) -> str:
+def hoi_claude(
+    he_thong: str, tin_nhan: str | list, *, dung_kho: bool = True, max_vong: int = 6, chuc_nang: str = "khac"
+) -> str:
     """Gửi yêu cầu tới Claude, tự xử lý vòng gọi công cụ, trả về câu trả lời cuối cùng."""
     messages = [{"role": "user", "content": tin_nhan}]
     system = [
@@ -64,7 +92,7 @@ def hoi_claude(he_thong: str, tin_nhan: str | list, *, dung_kho: bool = True, ma
     for _ in range(max_vong):
         try:
             res = _client.beta.messages.create(
-                model=config.CLAUDE_MODEL,
+                model=model_hien_tai(),
                 max_tokens=16000,
                 system=system,
                 messages=messages,
@@ -81,6 +109,7 @@ def hoi_claude(he_thong: str, tin_nhan: str | list, *, dung_kho: bool = True, ma
             log.error("Không kết nối được Claude API")
             raise
 
+        _ghi_chi_phi(res, chuc_nang)
         if res.stop_reason == "refusal":
             return "(Claude không soạn được nội dung cho yêu cầu này — anh vui lòng tự trả lời.)"
 
@@ -105,10 +134,10 @@ def hoi_claude(he_thong: str, tin_nhan: str | list, *, dung_kho: bool = True, ma
     return "(Agent tra cứu quá nhiều lần mà chưa xong — anh kiểm tra lại giúp.)"
 
 
-def hoi_claude_json(he_thong: str, tin_nhan: str, schema: dict) -> dict:
+def hoi_claude_json(he_thong: str, tin_nhan: str, schema: dict, chuc_nang: str = "khac") -> dict:
     """Gọi Claude và nhận về JSON đúng cấu trúc (dùng cho bài đăng)."""
     res = _client.beta.messages.create(
-        model=config.CLAUDE_MODEL,
+        model=model_hien_tai(),
         max_tokens=16000,
         system=he_thong + "\n\n# KIẾN THỨC CỬA HÀNG\n" + doc_kien_thuc(),
         messages=[{"role": "user", "content": tin_nhan}],
@@ -116,6 +145,7 @@ def hoi_claude_json(he_thong: str, tin_nhan: str, schema: dict) -> dict:
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
     )
+    _ghi_chi_phi(res, chuc_nang)
     if res.stop_reason == "refusal":
         raise RuntimeError("Claude từ chối yêu cầu")
     text = next(b.text for b in res.content if b.type == "text")

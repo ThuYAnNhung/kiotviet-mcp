@@ -35,12 +35,26 @@ async def lifespan(_app: FastAPI):
     if thieu:
         log.warning("Thiếu cấu hình: %s", ", ".join(thieu))
 
-    lich.add_job(dang_bai.soan_bai, "cron", hour=config.DANG_BAI_GIO, minute=config.DANG_BAI_PHUT, id="dang_bai")
+    if config.DANG_BAI_TU_DONG:
+        lich.add_job(dang_bai.soan_bai, "cron", hour=config.DANG_BAI_GIO, minute=config.DANG_BAI_PHUT, id="dang_bai")
+    if config.BACKUP_DIR:
+        lich.add_job(storage.sao_luu, "cron", hour=0, minute=47, id="sao_luu")
     if config.ZALO_APP_ID:
         lich.add_job(zalo.lam_moi_token, "interval", hours=12, id="zalo_token")
     lich.start()
-    log.info("Agent đã khởi động. Đăng bài lúc %02d:%02d mỗi ngày.", config.DANG_BAI_GIO, config.DANG_BAI_PHUT)
+
+    poll = None
+    if config.TELEGRAM_BOT_TOKEN:
+        if config.PUBLIC_URL:
+            log.info("Telegram webhook: %s", telegram.dat_webhook(config.PUBLIC_URL.rstrip("/") + "/webhook/telegram"))
+        else:
+            poll = telegram.ChayPolling(dieu_khien.xu_ly_update)
+            poll.start()
+            log.info("Không có PUBLIC_URL: Telegram chạy chế độ tự hỏi tin mới (polling)")
+    log.info("Agent đã khởi động. Tự đăng bài: %s", "BẬT" if config.DANG_BAI_TU_DONG else "TẮT")
     yield
+    if poll:
+        poll.dung()
     lich.shutdown(wait=False)
 
 
@@ -59,7 +73,7 @@ async def webhook_telegram(
     bg: BackgroundTasks,
     x_telegram_bot_api_secret_token: str | None = Header(default=None),
 ):
-    if config.TELEGRAM_WEBHOOK_SECRET and x_telegram_bot_api_secret_token != config.TELEGRAM_WEBHOOK_SECRET:
+    if x_telegram_bot_api_secret_token != telegram.webhook_secret():
         raise HTTPException(403)
     update = await request.json()
     bg.add_task(dieu_khien.xu_ly_update, update)  # trả 200 ngay, xử lý sau để Telegram không gửi lại
@@ -69,7 +83,7 @@ async def webhook_telegram(
 @app.get("/setup/telegram")
 def setup_telegram(url_goc: str = Query(..., description="VD: https://ten-app.onrender.com"), secret: str = ""):
     """Mở 1 lần trên trình duyệt để đăng ký webhook Telegram."""
-    if config.TELEGRAM_WEBHOOK_SECRET and secret != config.TELEGRAM_WEBHOOK_SECRET:
+    if secret != telegram.webhook_secret():
         raise HTTPException(403, "Sai secret")
     return telegram.dat_webhook(url_goc.rstrip("/") + "/webhook/telegram")
 

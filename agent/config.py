@@ -28,6 +28,11 @@ TELEGRAM_BOT_TOKEN = _env("TELEGRAM_BOT_TOKEN")
 TELEGRAM_OWNER_CHAT_ID = _env("TELEGRAM_OWNER_CHAT_ID")  # chỉ người này được ra lệnh/duyệt
 TELEGRAM_WEBHOOK_SECRET = _env("TELEGRAM_WEBHOOK_SECRET")
 
+# Địa chỉ internet công khai của agent (đường hầm Cloudflare/ngrok, hoặc Render).
+# Để trống = chạy trên máy nhà không có đường hầm: Telegram tự hỏi tin mới (polling),
+# Facebook/Zalo chưa nhận được tin.
+PUBLIC_URL = _env("PUBLIC_URL") or _env("RENDER_EXTERNAL_URL")
+
 # --- Facebook Page / Messenger ---
 FB_PAGE_ID = _env("FB_PAGE_ID")
 FB_PAGE_ACCESS_TOKEN = _env("FB_PAGE_ACCESS_TOKEN")
@@ -44,6 +49,8 @@ ZALO_REFRESH_TOKEN = _env("ZALO_REFRESH_TOKEN")
 
 # --- Lịch đăng bài ---
 TIMEZONE = _env("TIMEZONE", "Asia/Ho_Chi_Minh")
+# Tắt mặc định: anh đã có tác vụ 1h42 + GitHub đăng 5 bài/ngày, bật sẽ bị trùng.
+DANG_BAI_TU_DONG = _env("DANG_BAI_TU_DONG", "0") == "1"
 DANG_BAI_GIO = int(_env("DANG_BAI_GIO", "8"))  # giờ soạn bài mỗi ngày
 DANG_BAI_PHUT = int(_env("DANG_BAI_PHUT", "0"))
 
@@ -51,6 +58,9 @@ DANG_BAI_PHUT = int(_env("DANG_BAI_PHUT", "0"))
 DATA_DIR = Path(_env("DATA_DIR", str(Path(__file__).resolve().parent.parent / "data")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "agent.db"
+
+# Sao lưu dữ liệu mỗi đêm (VD thư mục Google Drive trên Mac) để đổi máy không mất bản nháp, lịch sử chat.
+BACKUP_DIR = _env("BACKUP_DIR")
 
 KIEN_THUC_DIR = Path(__file__).resolve().parent / "kien_thuc"
 

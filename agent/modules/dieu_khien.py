@@ -1,7 +1,7 @@
 """Điều khiển qua Telegram: lệnh của anh + xử lý nút ✅ Gửi / ✏️ Sửa / ❌ Bỏ."""
 import logging
 
-from .. import config, kiotviet, storage
+from .. import brain, config, kiotviet, storage
 from ..kenh import facebook, telegram, zalo
 from . import dang_bai, tra_loi_khach, tu_van_thu_y
 
@@ -10,15 +10,16 @@ log = logging.getLogger(__name__)
 HUONG_DAN = """🤖 Agent An Nhung đang chạy.
 
 LỆNH:
-/thuy <mô tả ca bệnh> — tư vấn thú y, phác đồ bằng thuốc trong kho
+/bacsi <mô tả ca bệnh> — tư vấn thú y, phác đồ bằng thuốc trong kho
 /khach <tin nhắn khách> — soạn câu trả lời để anh copy gửi khách
 /dangbai [tên sp hoặc chủ đề] — soạn bài Facebook ngay (bỏ trống = agent tự chọn sp)
 /ton <tên sp> — tra giá & tồn kho
+/model [opus|sonnet] — xem hoặc đổi model AI
+/chiphi — chi phí Claude và tỷ lệ nháp anh sửa, 7 ngày qua
 /huy — hủy chế độ đang sửa nháp
 
 TỰ ĐỘNG:
 • Tin Messenger, bình luận Fanpage, Zalo OA → agent soạn trả lời, gửi anh duyệt
-• Mỗi ngày {gio:02d}:{phut:02d} → soạn 1 bài Facebook, gửi anh duyệt
 
 Bấm ✅ Gửi để gửi/đăng, ✏️ Sửa rồi gõ nội dung mới, ❌ Bỏ để hủy."""
 
@@ -49,8 +50,8 @@ def _xu_ly_tin(msg: dict) -> None:
     tham_so = tham_so.strip()
 
     if lenh in ("/start", "/help", "/trogiup"):
-        telegram.gui(HUONG_DAN.format(gio=config.DANG_BAI_GIO, phut=config.DANG_BAI_PHUT))
-    elif lenh == "/thuy":
+        telegram.gui(HUONG_DAN)
+    elif lenh == "/bacsi":
         tu_van_thu_y.xu_ly_lenh(tham_so)
     elif lenh == "/khach":
         if not tham_so:
@@ -65,6 +66,10 @@ def _xu_ly_tin(msg: dict) -> None:
             telegram.gui(kiotviet.dinh_dang_sp(kiotviet.tim_san_pham(tham_so or "", 10)))
         except Exception as e:  # noqa: BLE001
             telegram.gui(f"⚠️ Lỗi tra KiotViet: {e}")
+    elif lenh == "/model":
+        _lenh_model(tham_so)
+    elif lenh == "/chiphi":
+        telegram.gui(bao_cao_chi_phi())
     elif lenh == "/huy":
         storage.kv_set("dang_sua", None)
         telegram.gui("Đã hủy chế độ sửa.")
@@ -82,7 +87,44 @@ def _luu_ban_sua(text: str) -> None:
         telegram.gui("Bản nháp này không còn chờ sửa.")
         return
     storage.cap_nhat_ban_nhap(bn_id, noi_dung=text, trang_thai="cho_duyet")
+    storage.danh_dau_da_sua(bn_id)
     telegram.gui_ban_nhap("✏️ Bản đã sửa — anh kiểm tra lại:", text, bn_id)
+
+
+def _lenh_model(ten: str) -> None:
+    ten = ten.lower().strip()
+    if not ten:
+        telegram.gui(f"Model đang dùng: {brain.model_hien_tai()}\nĐổi: /model opus hoặc /model sonnet")
+        return
+    if ten not in brain.MODEL_TAT:
+        telegram.gui("Chỉ có: /model opus hoặc /model sonnet")
+        return
+    storage.kv_set("model", brain.MODEL_TAT[ten])
+    telegram.gui(f"Đã chuyển sang {brain.MODEL_TAT[ten]}. Áp dụng từ tin tiếp theo.")
+
+
+def bao_cao_chi_phi(so_ngay: int = 7) -> str:
+    dong = storage.tong_su_dung(so_ngay)
+    tong = sum(brain.uoc_tinh_usd(d) for d in dong)
+    ten_cn = {"tra_loi_khach": "Trả lời khách", "bacsi": "Bác sĩ", "dang_bai": "Đăng bài"}
+    phan = [f"💰 CHI PHÍ CLAUDE {so_ngay} NGÀY: khoảng {tong:.2f} USD (≈ {tong * 26000:,.0f}đ)"]
+    for d in dong:
+        phan.append(f"• {ten_cn.get(d['chuc_nang'], d['chuc_nang'])} ({d['model']}): {d['lan']} lần, {brain.uoc_tinh_usd(d):.2f} USD")
+    tk = storage.thong_ke_duyet(so_ngay)
+    da_xu_ly = tk["gui_nguyen"] + tk["da_sua"] + tk["bo"]
+    phan.append(
+        f"\n✍️ NHÁP TRẢ LỜI KHÁCH: gửi nguyên {tk['gui_nguyen']}, anh sửa {tk['da_sua']}, bỏ {tk['bo']}, còn chờ {tk['cho']}"
+    )
+    if da_xu_ly >= 30:
+        ty_le = tk["gui_nguyen"] / da_xu_ly
+        phan.append(
+            f"Tỷ lệ gửi nguyên: {ty_le:.0%}. "
+            + ("Đủ tốt để thử /model sonnet một tuần rồi so sánh." if ty_le >= 0.8 else "Chưa nên chuyển Sonnet.")
+        )
+    else:
+        phan.append(f"Cần ít nhất 30 nháp đã xử lý để đánh giá chuyển Sonnet (đang có {da_xu_ly}).")
+    phan.append(f"Model đang dùng: {brain.model_hien_tai()}")
+    return "\n".join(phan)
 
 
 # ---------- Nút duyệt ----------

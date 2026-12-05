@@ -1,5 +1,8 @@
 """Telegram Bot API: gửi tin cho anh, gửi bản nháp kèm nút duyệt."""
+import hashlib
 import logging
+import threading
+import time
 
 import requests
 
@@ -57,8 +60,47 @@ def bo_nut(chat_id, message_id) -> None:
     _api("editMessageReplyMarkup", {"chat_id": chat_id, "message_id": message_id, "reply_markup": {"inline_keyboard": []}})
 
 
-def dat_webhook(url: str) -> dict:
-    payload = {"url": url, "allowed_updates": ["message", "callback_query"]}
+def webhook_secret() -> str:
+    """Mã bí mật webhook: lấy từ cấu hình, hoặc tự sinh từ token bot (anh không cần đặt)."""
     if config.TELEGRAM_WEBHOOK_SECRET:
-        payload["secret_token"] = config.TELEGRAM_WEBHOOK_SECRET
-    return _api("setWebhook", payload)
+        return config.TELEGRAM_WEBHOOK_SECRET
+    return hashlib.sha256(("annhung:" + config.TELEGRAM_BOT_TOKEN).encode()).hexdigest()[:48]
+
+
+def dat_webhook(url: str) -> dict:
+    return _api(
+        "setWebhook",
+        {"url": url, "allowed_updates": ["message", "callback_query"], "secret_token": webhook_secret()},
+    )
+
+
+class ChayPolling(threading.Thread):
+    """Chế độ máy nhà: agent tự hỏi Telegram tin mới, không cần địa chỉ internet công khai."""
+
+    def __init__(self, xu_ly):
+        super().__init__(daemon=True, name="telegram-polling")
+        self.xu_ly = xu_ly
+        self._dung = threading.Event()
+
+    def dung(self):
+        self._dung.set()
+
+    def run(self):
+        _api("deleteWebhook", {})
+        offset = None
+        while not self._dung.is_set():
+            try:
+                res = requests.post(
+                    f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}/getUpdates",
+                    json={"timeout": 50, "offset": offset, "allowed_updates": ["message", "callback_query"]},
+                    timeout=60,
+                ).json()
+                for u in res.get("result", []):
+                    offset = u["update_id"] + 1
+                    try:
+                        self.xu_ly(u)
+                    except Exception:  # noqa: BLE001
+                        log.exception("Lỗi xử lý tin Telegram")
+            except Exception as e:  # noqa: BLE001
+                log.warning("Mất kết nối Telegram, thử lại sau 10 giây: %s", e)
+                time.sleep(10)

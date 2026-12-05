@@ -42,6 +42,12 @@ def khoi_tao() -> None:
                 ma_sp TEXT PRIMARY KEY,
                 luc REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS su_dung (
+                luc REAL NOT NULL,
+                model TEXT NOT NULL,
+                chuc_nang TEXT,
+                vao INTEGER, ra INTEGER, cache_doc INTEGER, cache_ghi INTEGER
+            );
             CREATE TABLE IF NOT EXISTS kv (
                 khoa TEXT PRIMARY KEY,
                 gia_tri TEXT
@@ -130,3 +136,72 @@ def kv_set(khoa: str, gia_tri: str | None) -> None:
             c.execute("DELETE FROM kv WHERE khoa=?", (khoa,))
         else:
             c.execute("INSERT OR REPLACE INTO kv (khoa, gia_tri) VALUES (?,?)", (khoa, gia_tri))
+
+
+# ---------- Chi phí Claude ----------
+def ghi_su_dung(model: str, chuc_nang: str, vao: int, ra: int, cache_doc: int, cache_ghi: int) -> None:
+    with _lock, _conn() as c:
+        c.execute(
+            "INSERT INTO su_dung (luc, model, chuc_nang, vao, ra, cache_doc, cache_ghi) VALUES (?,?,?,?,?,?,?)",
+            (time.time(), model, chuc_nang, vao, ra, cache_doc, cache_ghi),
+        )
+
+
+def tong_su_dung(so_ngay: int = 7) -> list[dict]:
+    moc = time.time() - so_ngay * 86400
+    with _lock, _conn() as c:
+        rows = c.execute(
+            "SELECT model, chuc_nang, COUNT(*) AS lan, SUM(vao) AS vao, SUM(ra) AS ra, "
+            "SUM(cache_doc) AS cache_doc, SUM(cache_ghi) AS cache_ghi FROM su_dung WHERE luc>=? "
+            "GROUP BY model, chuc_nang ORDER BY model, chuc_nang",
+            (moc,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def thong_ke_duyet(so_ngay: int = 7) -> dict:
+    """Đếm nháp anh gửi nguyên / sửa / bỏ — để quyết định chuyển Opus sang Sonnet."""
+    moc = time.time() - so_ngay * 86400
+    with _lock, _conn() as c:
+        rows = c.execute(
+            "SELECT trang_thai, du_lieu FROM ban_nhap WHERE tao_luc>=? AND loai='tra_loi_khach' AND kenh!='telegram'",
+            (moc,),
+        ).fetchall()
+    kq = {"gui_nguyen": 0, "da_sua": 0, "bo": 0, "cho": 0}
+    for r in rows:
+        da_sua = json.loads(r["du_lieu"] or "{}").get("da_sua")
+        if r["trang_thai"] == "da_gui":
+            kq["da_sua" if da_sua else "gui_nguyen"] += 1
+        elif r["trang_thai"] == "da_bo":
+            kq["bo"] += 1
+        else:
+            kq["cho"] += 1
+    return kq
+
+
+def danh_dau_da_sua(bn_id: str) -> None:
+    with _lock, _conn() as c:
+        row = c.execute("SELECT du_lieu FROM ban_nhap WHERE id=?", (bn_id,)).fetchone()
+        d = json.loads((row["du_lieu"] if row else None) or "{}")
+        d["da_sua"] = True
+        c.execute("UPDATE ban_nhap SET du_lieu=? WHERE id=?", (json.dumps(d, ensure_ascii=False), bn_id))
+
+
+def sao_luu() -> str | None:
+    """Chép an toàn cơ sở dữ liệu sang BACKUP_DIR (giữ 14 bản gần nhất)."""
+    if not config.BACKUP_DIR:
+        return None
+    from datetime import datetime
+    from pathlib import Path
+
+    thu_muc = Path(config.BACKUP_DIR)
+    thu_muc.mkdir(parents=True, exist_ok=True)
+    dich = thu_muc / f"agent-{datetime.now():%Y%m%d}.db"
+    with _lock:
+        nguon = sqlite3.connect(config.DB_PATH)
+        with sqlite3.connect(dich) as d:
+            nguon.backup(d)
+        nguon.close()
+    for cu in sorted(thu_muc.glob("agent-*.db"))[:-14]:
+        cu.unlink()
+    return str(dich)

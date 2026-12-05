@@ -46,7 +46,7 @@ def xu_ly_tin_khach(kenh: str, khach_id: str, text: str, ten: str = "") -> str:
         yeu_cau += "\n\n(Đây là bình luận công khai: trả lời ngắn 1–2 câu, mời khách nhắn tin Page để tư vấn kỹ, không nêu giá chi tiết.)"
 
     try:
-        nhap = brain.hoi_claude(HE_THONG, yeu_cau)
+        nhap = brain.hoi_claude(HE_THONG, yeu_cau, chuc_nang="tra_loi_khach")
     except Exception as e:  # noqa: BLE001
         log.exception("Lỗi soạn trả lời")
         telegram.gui(f"⚠️ Không soạn được trả lời cho khách ({TEN_KENH.get(kenh, kenh)}): {e}\n\nTin khách: {text}")
