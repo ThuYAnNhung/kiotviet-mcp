@@ -1,6 +1,6 @@
 """Đồng bộ mô tả + ảnh sản phẩm từ KiotViet API ra Google Drive (chỉ đọc KiotViet).
 
-Mỗi đêm 23h41, agent trên Mac lấy toàn bộ hàng hóa qua KiotViet API (mã, tên, đơn vị, mô tả, link ảnh)
+0h11 mỗi đêm (sang ngày mới, trước các báo cáo 0h23-0h41), agent trên Mac lấy toàn bộ hàng hóa qua KiotViet API (mã, tên, đơn vị, mô tả, link ảnh)
 và ghi tệp `kv_san_pham_mo_ta.json` vào thư mục Google Drive (BACKUP_DIR). Báo cáo khuyến mãi tối thứ Sáu
 đọc tệp này để lấy công dụng, đối tượng, liều dùng và ảnh cho trang ưu đãi, kể cả sản phẩm mới tạo.
 """

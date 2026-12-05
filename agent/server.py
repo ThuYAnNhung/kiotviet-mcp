@@ -40,7 +40,7 @@ async def lifespan(_app: FastAPI):
     if config.BACKUP_DIR:
         lich.add_job(storage.sao_luu, "cron", hour=0, minute=47, id="sao_luu")
         # Mô tả + ảnh sản phẩm cho trang ưu đãi; chạy cả lúc khởi động để có tệp ngay
-        lich.add_job(dong_bo_san_pham.dong_bo, "cron", hour=23, minute=41, id="dong_bo_sp")
+        lich.add_job(dong_bo_san_pham.dong_bo, "cron", hour=0, minute=11, id="dong_bo_sp")
         lich.add_job(dong_bo_san_pham.dong_bo, id="dong_bo_sp_dau")
     if config.ZALO_APP_ID:
         lich.add_job(zalo.lam_moi_token, "interval", hours=12, id="zalo_token")
