@@ -44,6 +44,19 @@
   .nap b { color:var(--cam); } .nap label { display:inline-block; margin-top:8px; background:var(--xanh); color:#fff; padding:10px 16px; border-radius:8px; cursor:pointer; font-weight:600; min-height:44px; }
   .nap input { position:absolute; left:-9999px; } .nap.keo { background:var(--xanh-nhat); }
   .an { display:none; }
+  @media (max-width:600px) {
+    header { padding:14px 14px 0; } header h1 { font-size:19px; }
+    nav button { flex:1 1 100%; border-radius:8px; margin-bottom:4px; text-align:left; }
+    main { padding:14px 10px 40px; }
+    .khoi { padding:12px; }
+    table.stack, table.stack tbody, table.stack tr, table.stack td { display:block; width:100%; }
+    table.stack tr:first-child { display:none; }
+    table.stack tr { background:#fff; border:1px solid var(--vien); border-radius:10px; margin-bottom:10px; padding:8px 10px; }
+    table.stack td { border:0; padding:4px 0 4px 8.5em; text-align:left !important; white-space:normal; display:flow-root; }
+    table.stack td::before { content:attr(data-l); float:left; width:8em; margin-left:-8.5em; color:var(--phu); font-size:12px; font-weight:600; line-height:1.35; padding-top:2px; }
+    table.stack td .nho { display:inline; margin-left:4px; }
+    table.stack td:empty { display:none; }
+  }
   @media print { nav, .khong-in { display:none; } section.tab { display:block; page-break-after:always; } body { background:#fff; } header { color:#000; background:#fff; } }
 </style>
 </head>
@@ -67,13 +80,13 @@
   <section class="tab chon" id="t1">
     <h2>20 mặt hàng Viavet An Nhung bán nhiều nhất theo số lượng</h2>
     <p class="ghi-chu" id="gc1"></p>
-    <div class="cuon"><table id="bang1"></table></div>
+    <div class="cuon"><table id="bang1" class="stack"></table></div>
   </section>
 
   <section class="tab" id="t2">
     <h2>20 mặt hàng Viavet có doanh thu cao nhất</h2>
     <p class="ghi-chu" id="gc2"></p>
-    <div class="cuon"><table id="bang2"></table></div>
+    <div class="cuon"><table id="bang2" class="stack"></table></div>
   </section>
 
   <section class="tab" id="t3">
@@ -85,7 +98,7 @@
 
     <h2>C. Hàng nên đưa lên bàn đàm phán trước</h2>
     <p class="ghi-chu">15 mặt hàng bên mình chi nhiều tiền nhập nhất. Cột "Giá nhập để lãi 15%" là mức giá cần đạt để biên lợi nhuận gộp (lãi trên giá bán) lên 15%, dùng làm con số mở lời. Mốc 15% là mốc tạm đặt, chị có thể đổi.</p>
-    <div class="cuon"><table id="bang3"></table></div>
+    <div class="cuon"><table id="bang3" class="stack"></table></div>
 
     <h2>C2. Lời nói cho 5 mặt hàng nên ép giá nhất</h2>
     <p class="ghi-chu">Chọn trong 15 mã ở mục C, xếp theo số tiền tiết kiệm ước tính = tiền nhập 2026 × (% giá đã tăng trong năm + % cần giảm để lãi 15%). Số tiết kiệm là ước tính nếu năm 2027 nhập bằng năm 2026.</p>
@@ -188,7 +201,7 @@ function hien(D) {
       <td class="so">${h.bien_ln === null ? thieu : so(h.bien_ln, 1) + "%"}</td></tr>`).join("") : rong(6));
 
   // A. Thẻ số liệu
-  const dtViavet = H.reduce((s, h) => s + (h.doanh_thu || 0), 0);
+  const dtViavet = T.dt_viavet ?? H.reduce((s, h) => s + (h.doanh_thu || 0), 0);
   const soThang = Object.keys(D.nhap_theo_thang || {}).length || 1;
   const tangNam = pt(T.nhap_viavet, T.nhap_viavet_nam_truoc);
   const the = [
@@ -196,7 +209,7 @@ function hien(D) {
     ["So với cùng kỳ năm trước", ptStr(tangNam), `Cùng kỳ năm trước: ${tien(T.nhap_viavet_nam_truoc)}`],
     ["Viavet chiếm trong tổng tiền nhập", T.nhap_tat_ca_ncc ? so(T.nhap_viavet / T.nhap_tat_ca_ncc * 100, 1) + "%" : CHO, `Tổng nhập mọi NCC: ${tien(T.nhap_tat_ca_ncc)}`],
     ["Doanh thu bán hàng Viavet", coSo ? tien(dtViavet) : CHO, T.doanh_thu_tat_ca ? `= ${so(dtViavet / T.doanh_thu_tat_ca * 100, 1)}% doanh thu cửa hàng` : ""],
-    ["Số mặt hàng Viavet đang kinh doanh", coSo ? so(H.length) : CHO, coSo && dtViavet ? `Top 20 doanh thu chiếm ${so(top2.reduce((s, h) => s + h.doanh_thu, 0) / dtViavet * 100, 1)}% doanh thu Viavet` : ""],
+    ["Số mặt hàng Viavet đang kinh doanh", coSo ? so(T.so_mat_hang ?? H.length) : CHO, coSo && dtViavet ? `Top 20 doanh thu chiếm ${so(top2.reduce((s, h) => s + h.doanh_thu, 0) / dtViavet * 100, 1)}% doanh thu Viavet` : ""],
     ["Còn nợ theo phiếu nhập", coSo ? tien((T.nhap_viavet || 0) - (T.da_tra_viavet || 0)) : CHO, "Chưa trừ trả hàng nhập, cần đối chiếu với KiotViet trước khi dùng"],
   ];
   $("the").innerHTML = the.map(t => `<div class="the"><div class="nhan">${t[0]}</div><div class="so-lon">${t[1]}</div><div class="nho">${t[2]}</div></div>`).join("");
@@ -245,7 +258,7 @@ function hien(D) {
   const lamMong = top3.filter(h => h.canGiam > 0).slice(0, 5);
   const mucTieu = (A.muc_tieu || []).filter(coGT);
   const giaKhac = (A.gia_hang_khac || []).filter(x => x && coGT(x.mat_hang_viavet));
-  $("tt-anh").innerHTML = `<div class="cuon"><table>
+  $("tt-anh").innerHTML = `<div class="cuon"><table class="stack">
     <tr><th>Cần nắm</th><th>Xem ở đâu</th><th>Gợi ý đặt mục tiêu</th><th>Đã có</th></tr>
     <tr><td>Chiết khấu đang được hưởng</td><td>Hợp đồng, chính sách 2026 của Viavet, hóa đơn mua hàng</td><td>Đặt 3 mức: <b>mở lời</b> (cao nhất) – <b>mong muốn</b> – <b>mức rút lui</b> (thấp hơn thì không ký). Viết ra giấy trước buổi gặp.</td><td>${da(A.chiet_khau_hien_tai)}</td></tr>
     <tr><td>Thưởng doanh số</td><td>Chính sách thưởng năm 2026</td><td>Xin chia thưởng theo quý, gắn với mốc doanh số ở mục G.</td><td>${da(A.thuong_doanh_so_hien_tai)}</td></tr>
@@ -304,6 +317,15 @@ function docFile(f) {
 $("chon-file").onchange = e => docFile(e.target.files[0]);
 document.addEventListener("dragover", e => { e.preventDefault(); $("nap").classList.add("keo"); });
 document.addEventListener("drop", e => { e.preventDefault(); $("nap").classList.remove("keo"); docFile(e.dataTransfer.files[0]); });
+
+// Gắn nhãn cột cho từng ô để điện thoại hiện dạng thẻ
+new MutationObserver(() => {
+  for (const c of document.querySelectorAll("table.stack td:not([data-l])")) {
+    const t = c.closest("table"), h = t.rows[0];
+    if (h && h.cells[c.cellIndex] && h.cells[c.cellIndex].tagName === "TH") c.dataset.l = h.cells[c.cellIndex].textContent;
+    else c.dataset.l = "";
+  }
+}).observe(document.body, { childList: true, subtree: true });
 
 hien(NHUNG);
 if (NHUNG) $("nap").classList.add("an");
