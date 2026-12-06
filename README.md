@@ -34,7 +34,7 @@ MCP (Model Context Protocol) là chuẩn để trợ lý AI gọi được công
 
 | Công cụ | Hỏi trợ lý kiểu | Trả về |
 |---|---|---|
-| `tra_cuu_ton_kho(ten_hoac_ma_san_pham)` | "Còn bao nhiêu chai Nano Bạc?" | Tối đa 5 sản phẩm: mã, tên, tồn, giá bán |
+| `tra_cuu_ton_kho(ten_hoac_ma_san_pham, tach_kho)` | Bán hàng: "Nano Bạc còn không, giá bao nhiêu?" → **tồn tổng**. Kho / đặt hàng NCC / lên đơn khách / nhập hàng: "Kho 21 còn bao nhiêu Nano Bạc?" → **tồn từng kho** + số khách đã đặt | Tối đa 5 sản phẩm: mã, tên, tồn, giá bán |
 | `kiem_tra_cong_no_khach_hang(ten_hoac_sdt)` | "Đại lý Hùng còn nợ bao nhiêu?" | Tối đa 5 khách: mã, tên, SĐT, công nợ |
 
 Đường dẫn của server:
@@ -163,7 +163,7 @@ Xem nhật ký lỗi: Render → service → tab **Logs**.
 | # | Lỗi cũ | Đã sửa |
 |---|---|---|
 | 1 | Địa chỉ API sai `public.kiotviet.vn` | Đổi sang `https://public.kiotapi.com` |
-| 2 | Tồn kho có thể luôn ra 0 | Thêm `includeInventory=true`; hiện **tổng tồn** và **tồn từng chi nhánh/kho** |
+| 2 | Tồn kho có thể luôn ra 0 | Thêm `includeInventory=true`. Mặc định báo **tồn tổng** (bán hàng); trợ lý tự bật `tach_kho` khi hỏi về kho, đặt hàng NCC, đặt hàng khách, nhập hàng → báo **từng kho**, số khách đặt, số còn bán được |
 | 3 | Tham số tìm kiếm không có trong tài liệu (`kw`, `searchText`) | Sản phẩm: tìm theo `name`, không ra thì tìm đúng mã hàng. Khách: gõ số → tìm theo SĐT (bỏ dấu chấm, cách); gõ chữ → tìm theo tên, không ra thì theo mã khách |
 | 4 | Chữ tìm kiếm ghép thẳng vào URL | Gửi qua `params`, tên có dấu cách, `&`, `+` vẫn đúng |
 | 5 | Mỗi lần hỏi xin token mới | Giữ token ~24 giờ, tự xin lại khi hết hạn hoặc bị từ chối |

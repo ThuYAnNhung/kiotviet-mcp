@@ -82,22 +82,36 @@ def so(x) -> str:
     return f"{x:,.0f}" if float(x).is_integer() else f"{x:,.2f}"
 
 
-def dinh_dang_san_pham(item: dict) -> str:
+def dinh_dang_san_pham(item: dict, tach_kho: bool = False) -> str:
     ten = item.get("fullName") or item.get("name")
     ma = item.get("code")
     gia = item.get("basePrice") or 0
+    dvt = item.get("unit") or ""
     kho = item.get("inventories") or []
     tong = sum((k.get("onHand") or 0) for k in kho)
-    dong = f"• [{ma}] {ten} | Tồn: {so(tong)} {item.get('unit') or ''}".rstrip() + f" | Giá: {gia:,.0f} VNĐ"
-    if len(kho) > 1:
-        chi_tiet = ", ".join(f"{k.get('branchName') or k.get('branchId')}: {so(k.get('onHand'))}" for k in kho)
-        dong += f"\n    ({chi_tiet})"
+    dong = f"• [{ma}] {ten} | Tồn tổng: {so(tong)} {dvt}".rstrip() + f" | Giá: {gia:,.0f} VNĐ"
+    if tach_kho:
+        for k in kho:
+            ten_kho = k.get("branchName") or f"Chi nhánh {k.get('branchId')}"
+            dat = k.get("reserved") or 0
+            dong += f"\n    - {ten_kho}: tồn {so(k.get('onHand'))}"
+            if dat:
+                dong += f", khách đặt {so(dat)}, còn bán được {so((k.get('onHand') or 0) - dat)}"
+        if not kho:
+            dong += "\n    - (KiotViet không trả số tồn theo kho)"
     return dong
 
 
 @mcp.tool()
-def tra_cuu_ton_kho(ten_hoac_ma_san_pham: str) -> str:
-    """Tra cứu tồn kho (tổng và từng chi nhánh/kho) và giá bán sản phẩm trên KiotViet theo tên hoặc mã sản phẩm."""
+def tra_cuu_ton_kho(ten_hoac_ma_san_pham: str, tach_kho: bool = False) -> str:
+    """Tra cứu tồn kho và giá bán sản phẩm trên KiotViet theo tên hoặc mã sản phẩm.
+
+    tach_kho:
+    - False (mặc định): chỉ báo TỔNG TỒN tất cả kho. Dùng khi hỏi để BÁN HÀNG, báo giá, tư vấn khách
+      ("còn hàng không", "giá bao nhiêu").
+    - True: báo tồn TỪNG KHO/CHI NHÁNH (kho 21, kho 31...), kèm số khách đã đặt. Dùng khi câu hỏi liên quan
+      tới KHO, CHUYỂN KHO, ĐẶT HÀNG NHÀ CUNG CẤP (NCC), ĐẶT HÀNG CỦA KHÁCH / LÊN ĐƠN, NHẬP HÀNG.
+    """
     tu_khoa = (ten_hoac_ma_san_pham or "").strip()
     if not tu_khoa:
         return "Vui lòng nhập tên hoặc mã sản phẩm."
@@ -112,7 +126,7 @@ def tra_cuu_ton_kho(ten_hoac_ma_san_pham: str) -> str:
                 data = [sp]
         if not data:
             return f"Không tìm thấy sản phẩm '{tu_khoa}'."
-        return "\n".join(dinh_dang_san_pham(item) for item in data)
+        return "\n".join(dinh_dang_san_pham(item, tach_kho) for item in data)
     except LoiKiotViet as e:
         return f"Lỗi: {e}"
     except Exception as e:
