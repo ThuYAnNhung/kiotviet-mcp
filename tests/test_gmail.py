@@ -188,3 +188,16 @@ def test_doc_hop_thu_chi_nhan_thu_anh_gui(monkeypatch):
     assert imap.store and gmail.NHAN in imap.store[0][-1]  # thư agent được gắn nhãn
     chay.mot_luot()  # không đọc lại thư cũ
     assert len(nhan) == 1
+
+
+def test_tra_kho_dung_tham_so_name_va_cong_ton_cac_kho():
+    sp = {"code": "IV1", "fullName": "Á Châu Ivermectin - 10ml (Lọ)", "basePrice": 12000, "unit": "Lọ",
+          "description": "<p>Trị <b>nội ngoại</b> ký sinh</p>",
+          "inventories": [{"branchName": "Tô Hiệu", "onHand": 3}, {"branchName": "Kho 21 Tô Hiệu", "onHand": 7},
+                          {"branchName": "Kho kế hoạch", "onHand": 0}]}
+    with patch.object(kiotviet, "_get", return_value={"data": [sp]}) as g:
+        ds = kiotviet.tim_san_pham("ivermectin")
+    assert g.call_args.args[1]["name"] == "ivermectin"
+    assert ds[0]["ton"] == 10 and ds[0]["mo_ta"] == "Trị nội ngoại ký sinh"
+    dong = kiotviet.dinh_dang_sp(ds, mo_ta=False)
+    assert "Tồn: 10 Lọ (Tô Hiệu 3, Kho 21 Tô Hiệu 7)" in dong and "Mô tả" not in dong

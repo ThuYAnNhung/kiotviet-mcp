@@ -124,6 +124,9 @@ def _hoi_qua_goi(he_thong: str, tin_nhan: str | list, *, dung_kho: bool, chuc_na
     except json.JSONDecodeError:
         log.error("Claude Code lỗi (mã %s): %s", kq.returncode, (kq.stderr or kq.stdout)[-500:])
         raise RuntimeError("Claude Code không trả kết quả") from None
+    if data.get("permission_denials"):
+        log.warning("Claude Code bị chặn lệnh: %s",
+                    json.dumps(data["permission_denials"], ensure_ascii=False)[:800])
     u = data.get("usage") or {}
     try:
         storage.ghi_su_dung(model_hien_tai(), chuc_nang, u.get("input_tokens", 0), u.get("output_tokens", 0),

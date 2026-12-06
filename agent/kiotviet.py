@@ -1,5 +1,7 @@
 """Kết nối KiotViet Public API (dùng chung cho mọi module)."""
+import html
 import logging
+import re
 import time
 
 import requests
@@ -51,21 +53,32 @@ def _get(path: str, params: dict) -> dict:
     return res.json()
 
 
+def _bo_html(text: str) -> str:
+    text = re.sub(r"<br\s*/?>|</(p|div|li|h\d)>", " ", text or "", flags=re.IGNORECASE)
+    text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _rut_gon_sp(item: dict) -> dict:
+    # Tồn kho nằm trong từng chi nhánh (inventories); onHand ở ngoài thường không có
+    kho = [(k.get("branchName") or "", k.get("onHand") or 0) for k in item.get("inventories") or []]
+    ton = sum(t for _, t in kho) if kho else item.get("onHand", 0)
     return {
         "ma": item.get("code"),
         "ten": item.get("fullName") or item.get("name"),
         "gia": item.get("basePrice", 0),
-        "ton": item.get("onHand", 0),
+        "ton": ton,
+        "ton_kho": [(ten, t) for ten, t in kho if t],
         "don_vi": item.get("unit"),
         "nhom": item.get("categoryName"),
-        "mo_ta": (item.get("description") or "")[:500],
+        "mo_ta": _bo_html(item.get("description") or "")[:300],
         "anh": (item.get("images") or [None])[0],
     }
 
 
 def tim_san_pham(tu_khoa: str, so_luong: int = 5) -> list[dict]:
-    data = _get("/products", {"kw": tu_khoa, "pageSize": so_luong, "includeInventory": "true"})
+    # KiotViet tìm theo tên bằng tham số "name" (tham số "kw" bị bỏ qua, trả về hàng bất kỳ)
+    data = _get("/products", {"name": tu_khoa, "pageSize": so_luong, "includeInventory": "true"})
     return [_rut_gon_sp(i) for i in data.get("data", [])]
 
 
@@ -74,14 +87,16 @@ def danh_sach_san_pham(so_luong: int = 100, vi_tri: int = 0) -> list[dict]:
     return [_rut_gon_sp(i) for i in data.get("data", [])]
 
 
-def dinh_dang_sp(ds: list[dict]) -> str:
+def dinh_dang_sp(ds: list[dict], mo_ta: bool = True) -> str:
     if not ds:
         return "Không tìm thấy sản phẩm phù hợp trong kho."
     dong = []
     for sp in ds:
+        chi_tiet = ", ".join(f"{ten} {t:g}" for ten, t in sp.get("ton_kho") or [])
         dong.append(
-            f"• [{sp['ma']}] {sp['ten']} | Giá: {sp['gia']:,.0f}đ | Tồn: {sp['ton']} {sp['don_vi'] or ''}".strip()
+            f"• [{sp['ma']}] {sp['ten']} | Giá: {sp['gia']:,.0f}đ | Tồn: {(sp['ton'] or 0):g} {sp['don_vi'] or ''}".strip()
+            + (f" ({chi_tiet})" if chi_tiet else "")
             + (f" | Nhóm: {sp['nhom']}" if sp.get("nhom") else "")
-            + (f"\n  Mô tả: {sp['mo_ta']}" if sp.get("mo_ta") else "")
+            + (f"\n  Mô tả: {sp['mo_ta']}" if mo_ta and sp.get("mo_ta") else "")
         )
     return "\n".join(dong)

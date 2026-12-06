@@ -104,7 +104,7 @@ def _chay_lenh(lenh: str, tham_so: str, kenh: str) -> bool:
         dang_bai.soan_bai(tham_so)
     elif lenh == "/ton":
         try:
-            bao_anh.gui("📦 TỒN KHO: " + (tham_so or "") + "\n\n" + kiotviet.dinh_dang_sp(kiotviet.tim_san_pham(tham_so or "", 10)))
+            bao_anh.gui("📦 TỒN KHO: " + (tham_so or "") + "\n\n" + kiotviet.dinh_dang_sp(kiotviet.tim_san_pham(tham_so or "", 20), mo_ta=False))
         except Exception as e:  # noqa: BLE001
             bao_anh.gui(f"⚠️ Lỗi tra KiotViet: {e}")
     elif lenh == "/model":
