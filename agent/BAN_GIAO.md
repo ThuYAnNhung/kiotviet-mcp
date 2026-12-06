@@ -1,0 +1,41 @@
+# Bàn giao sang chat mới (06/12/2026)
+
+Đọc tệp này trước khi làm tiếp. Nhánh làm việc: `ccr-db682d36-fxi539` (repo ThuYAnNhung/kiotviet-mcp). Không tạo PR khi anh chưa bảo.
+Sổ tay vận hành: https://claude.ai/artifact/W249DqdJvof5fhdWBLiaY4 (mục 6 "Quy tắc anh đã chốt").
+
+## Cách làm việc với anh An
+- Tiếng Việt, gọi "anh", xưng "em". Trước khi trả lời cuối: xem kỹ câu hỏi, đặt câu hỏi khi chưa rõ. Kết đề xuất bằng "Như vậy anh đồng ý không?".
+- Không đưa khóa/mật khẩu vào chat hay vào git; anh tự dán vào `.env` (hoặc dùng lệnh tự ghi như `agent/mac/lay_ma_claude.sh`).
+- Không sửa KiotViet, không gửi khách khi anh chưa duyệt, không đọc tab "Token" của Sheet, bỏ mọi thứ về tinh bò.
+- Từ cấm: "bà con", "đặc trị", "số 1", "nhất" (kể cả "nhất là", "duy nhất").
+
+## Agent trên Mac mini (đã cài, đang chạy)
+- Thư mục: `~/CLAUDE/03_Code_tu_dong_hoa/agent_an_nhung` (bản git 193a9a3). Chạy bằng launchd `vn.annhung.agent`, cổng 127.0.0.1:8787.
+- Python 3.12 cài bằng uv ở `~/.local/bin`; Claude Code CLI ở `~/.local/bin/claude`.
+- `.env` đã có: KiotViet (3 dòng, đã đổi đúng vị trí), TELEGRAM_BOT_TOKEN (bot mới `@AIAGENT_duyet_lenh_claude_bot`, khóa đã đổi sau khi lộ), DATA_DIR, BACKUP_DIR (Google Drive `AnNhungAgent-saoluu`), CLAUDE_NGUON=goi.
+- Địa chỉ API KiotViet đúng là `https://public.kiotapi.com` (đã sửa).
+- 0h11 mỗi đêm: lấy mô tả + ảnh toàn bộ hàng (1.770 sản phẩm đang bán) ghi `kv_san_pham_mo_ta.json` lên Drive. 0h47: sao lưu.
+- AI chạy bằng GÓI CLAUDE của anh qua `claude -p` (không dùng API trả phí). Agent chỉ được chạy đúng lệnh tra kho `python -m agent.tra_kho` (chỉ đọc).
+
+## VIỆC CÒN DỞ (làm đầu tiên ở chat mới)
+1. `CLAUDE_CODE_OAUTH_TOKEN` còn trống. Lần chạy `bash agent/mac/lay_ma_claude.sh` trước hết 10 phút mà anh chưa bấm cho phép. Kết nối thư mục CLAUDE trên Mac (list_computer_folders → request_computer_folder), chạy lại lệnh đó ở chế độ nền, nhắc anh bấm Authorize trên trình duyệt Mac qua TeamViewer, rồi kiểm tra `.env` (chỉ kiểm có/không, không in mã).
+2. `TELEGRAM_OWNER_CHAT_ID` còn trống. Anh nhắn bot một câu; agent ghi nhật ký "Tin từ người lạ: chat_id=…, tên=…" vào `~/Library/Logs/annhung-agent.log` (lần kiểm tra cuối không thấy tệp nhật ký này, cần xem lại đường dẫn log trong plist). Đối chiếu tên Telegram của anh rồi điền số vào `.env`, `launchctl kickstart -k gui/$(id -u)/vn.annhung.agent`.
+3. Thử trên Telegram: `/help`, `/ton ivermectin`, `/bacsi heo 50kg sốt bỏ ăn 2 ngày`, `/khach 5 enro`.
+4. Cập nhật sổ tay mục cài đặt Mac theo tệp này.
+- Đưa bản sửa sang Mac: đẩy lên nhánh, trên Mac `git fetch` + xem `git diff --raw HEAD <sha>` + `git merge --ff-only <sha>`.
+
+## Kiến thức agent (agent/kien_thuc/)
+- `chung/thong_tin_cua_hang.md`: 21 Tô Hiệu BMT, 7h30–17h nghỉ Chủ nhật, freeship đơn lẻ >200k / sỉ >2tr, giao toàn quốc 3–5 ngày, đổi trả theo web.
+- `bacsi.md` (từ skill AN-TY-02): phác đồ chuẩn kháng sinh + bổ trợ + hạ sốt + phục hồi; KHÔNG ghi thời gian ngưng thuốc.
+- `khach.md` (từ skill AN-TD-03): giọng anh An, bảng viết tắt (enro, colis, linspec... hỏi dạng nước/tiêm/trộn), 10 câu khách hay hỏi.
+- `dang_bai.md` (từ skill AN-MK-01), `khuyen_mai.md` (chính sách giá KM). Mỗi lệnh chỉ đọc tệp của nó.
+
+## Còn chờ anh trả lời
+- "Không nhận trả lại hàng": em hiểu là hàng dùng không hết/đổi ý; hàng lỗi khi nhận vẫn đổi theo web. Đúng không?
+- "Không ghi nợ": khách mới/lẻ trả lời không ghi nợ; khách quen hỏi nợ thì chuyển anh. Đồng ý không?
+- Giảm 5–8% khi "lấy nhiều": từ bao nhiêu tiền một đơn?
+- Web thuyannhung.com: trang Phương thức thanh toán còn chữ mẫu tài khoản ngân hàng; trang Vận chuyển hiện mã HTML thô.
+
+## Tác vụ định kỳ trên đám mây (chạy gói Claude, khoảng 0h để không ăn khung 5 giờ ban ngày)
+- 0h23 hằng ngày Cảnh báo dịch; 0h37 thứ Ba Hiệu quả nhắn khách; 0h37 thứ Năm Khách giảm sản lượng; 0h29 thứ Sáu Khuyến mãi + cập nhật trang ưu đãi https://claude.ai/artifact/GzuNktbYrZkTwbDDnRvwym (km.json, `duyet:false` chờ anh); 0h41 thứ Bảy Đề xuất đặt hàng NCC.
+- Anh cần bật Google Sheets (và Google Drive cho tác vụ thứ Sáu), chọn Sonnet trong giao diện tác vụ định kỳ.
