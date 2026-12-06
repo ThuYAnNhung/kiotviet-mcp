@@ -40,6 +40,9 @@ def _xu_ly_tin(msg: dict) -> None:
     chat_id = msg.get("chat", {}).get("id")
     text = (msg.get("text") or "").strip()
     if not _la_chu(chat_id):
+        nguoi = msg.get("from", {})
+        log.info("Tin từ người lạ: chat_id=%s, tên=%s %s, username=%s", chat_id,
+                 nguoi.get("first_name", ""), nguoi.get("last_name", ""), nguoi.get("username", ""))
         telegram.gui(f"Bot riêng của An Nhung. Chat ID của bạn: {chat_id}", chat_id=str(chat_id))
         return
     if not text:
