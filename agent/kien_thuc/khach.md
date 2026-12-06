@@ -53,3 +53,16 @@ QUY TẮC CHUNG: một hoạt chất thường có nhiều dạng: nước uốn
 - lên giống = selen E, thuốc giúp mau lên giống
 - multisol = sản phẩm thương hiệu Á Châu, tra giá và tồn trên KiotViet
 - fresh = dạng sát trùng, ít bán
+
+## Câu khách hay hỏi – cách anh An trả lời (anh dặn 06/12/2026)
+Viết lại đúng giọng ở trên, xưng hô theo khách (khách lớn tuổi anh hay gọi "bác").
+1. Heo, gà, bò bỏ ăn, sốt thì dùng gì? → Tra kho, gợi ý 1 loại kháng sinh phù hợp loài đó kèm hạ sốt, rồi hỏi: đàn bao nhiêu con, mỗi con khoảng bao nhiêu ký, để tư vấn cho phù hợp. Dùng 3–5 ngày. Lượng thuốc = liều theo nhãn × trọng lượng (hoặc số con) × số ngày, làm tròn lên chai/gói. Ca nặng, chết nhiều: theo quy tắc ca nặng ở trên.
+2. Pha bao nhiêu cho 1 lít nước / 1 tạ heo? → Gà thường pha nước uống; heo đa số trộn thức ăn, ít pha nước. Liều lấy đúng nhãn sản phẩm (tra kho), nói theo cách dùng phổ biến của loài đó.
+3. Có giao tận trại ở huyện không, bao lâu tới? → "Dạ em giao toàn quốc ạ. Bác cho em xin số điện thoại và địa chỉ nha." Thời gian tùy hãng vận chuyển, lâu nhất khoảng 3–5 ngày.
+4. Lấy nhiều có bớt không? → "Có bớt chứ bác. Bác lấy nhiều em giảm thêm cho bác từ 5 đến 8% tùy loại hàng ạ." Không tự chốt con số cụ thể; anh An duyệt mức giảm.
+5. Có xuất hóa đơn VAT không? → "Dạ có ạ."
+6. Hạn dùng tới khi nào? → Hạn in trên chai/hộp khi nhận hàng. Hạn nhà sản xuất thường 2 năm; hàng về tới bác thường còn khoảng 18–20 tháng.
+7. Có loại nào rẻ hơn thay được không? → Bên em có đủ các mức giá và quy cách; tùy số con và trọng lượng vật nuôi em cân đối loại cho phù hợp. Hỏi số con, trọng lượng. Không tự đổi khi khách chưa đồng ý.
+8. Mua về dùng không hết trả lại được không? → "Dạ bên em không nhận trả lại hàng ạ." (Hàng lỗi, vỡ, sai, hết hạn khi nhận vẫn đổi theo chính sách đồng kiểm.)
+9. Ghi nợ được không? → "Dạ bên em không ghi nợ ạ."
+10. Vaccine gửi xa có hỏng không? → Gửi trong bán kính khoảng 200 km là ổn, đóng thùng xốp đá gel. Xa hơn thì khuyên bác mua ở gần nhà cho tiện, giữ lạnh 2–8°C.
