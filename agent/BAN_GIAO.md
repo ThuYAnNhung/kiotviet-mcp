@@ -19,10 +19,16 @@ Sổ tay vận hành: https://claude.ai/artifact/W249DqdJvof5fhdWBLiaY4 (mục 6
 
 ## VIỆC CÒN DỞ (làm đầu tiên ở chat mới)
 1. ✅ XONG 06/12 23:56: `CLAUDE_CODE_OAUTH_TOKEN` đã có (108 ký tự, đã thử đăng nhập được). Lần đầu mã bị cắt còn 79 ký tự vì khung 80 cột; script đã sửa (khung 300 cột, kiểm độ dài, thử mã trước khi ghi). Trước đó: Lần chạy `bash agent/mac/lay_ma_claude.sh` trước hết 10 phút mà anh chưa bấm cho phép. Kết nối thư mục CLAUDE trên Mac (list_computer_folders → request_computer_folder), chạy lại lệnh đó ở chế độ nền, nhắc anh bấm Authorize trên trình duyệt Mac qua TeamViewer, rồi kiểm tra `.env` (chỉ kiểm có/không, không in mã).
-2. `TELEGRAM_OWNER_CHAT_ID` còn trống. Anh nhắn bot một câu; agent ghi nhật ký "Tin từ người lạ: chat_id=…, tên=…" vào `~/Library/Logs/annhung-agent.log` (tệp này đã bị xóa khi agent đang chạy nên không thấy; `launchctl kickstart -k` tạo lại, đã có từ 06/12 23:56). Đối chiếu tên Telegram của anh rồi điền số vào `.env`, `launchctl kickstart -k gui/$(id -u)/vn.annhung.agent`.
-3. Thử trên Telegram: `/help`, `/ton ivermectin`, `/bacsi heo 50kg sốt bỏ ăn 2 ngày`, `/khach 5 enro`.
+2. ✅ XONG 07/12: `TELEGRAM_OWNER_CHAT_ID=6284048604` đã điền (anh gửi số). Nhưng anh thấy Telegram khó dùng → CHUYỂN SANG GMAIL (xem mục dưới). Trước đó: Anh nhắn bot một câu; agent ghi nhật ký "Tin từ người lạ: chat_id=…, tên=…" vào `~/Library/Logs/annhung-agent.log` (tệp này đã bị xóa khi agent đang chạy nên không thấy; `launchctl kickstart -k` tạo lại, đã có từ 06/12 23:56). Đối chiếu tên Telegram của anh rồi điền số vào `.env`, `launchctl kickstart -k gui/$(id -u)/vn.annhung.agent`.
+3. Thử qua GMAIL (thay Telegram): thư tiêu đề `huongdan`, `ton ivermectin`, `bacsi heo 50kg sốt bỏ ăn 2 ngày`, `khach 5 enro`.
 4. Cập nhật sổ tay mục cài đặt Mac theo tệp này.
 - Đưa bản sửa sang Mac: đẩy lên nhánh, trên Mac `git fetch` + xem `git diff --raw HEAD <sha>` + `git merge --ff-only <sha>`.
+
+## Điều khiển bằng Gmail (anh chốt 07/12/2026)
+- Anh chốt: duyệt bằng trả lời thư (OK / SỬA: … / BỎ); mọi lệnh tra cứu qua email; TẮT Telegram; gửi từ chính Gmail của anh cho anh (nhãn AnNhung-Agent); Gmail đã bật xác minh 2 bước.
+- Mã: `agent/kenh/gmail.py` (SMTP gửi, IMAP đọc mỗi 60 giây, chỉ tính thư có nhãn \\Sent + From đúng địa chỉ anh, bỏ thư có header X-AnNhung-Agent), `agent/kenh/bao_anh.py` (một chỗ gửi tin cho anh, chọn kênh theo `KENH_BAO_ANH`), `dieu_khien.xu_ly_thu`. Thử: `tests/test_gmail.py`.
+- Cài trên Mac: anh tạo mật khẩu ứng dụng (myaccount.google.com/apppasswords) rồi chạy `bash agent/mac/nhap_gmail.sh` trong Terminal (tự thử đăng nhập, ghi .env, khởi động lại agent).
+- Cần kiểm khi thử thật: điện thoại có báo thư tự gửi cho mình không (Gmail đôi khi không báo thư từ chính mình).
 
 ## Kiến thức agent (agent/kien_thuc/)
 - `chung/thong_tin_cua_hang.md`: 21 Tô Hiệu BMT, 7h30–17h nghỉ Chủ nhật, freeship đơn lẻ >200k / sỉ >2tr, giao toàn quốc 3–5 ngày, đổi trả theo web.

@@ -32,6 +32,13 @@ TELEGRAM_BOT_TOKEN = _env("TELEGRAM_BOT_TOKEN")
 TELEGRAM_OWNER_CHAT_ID = _env("TELEGRAM_OWNER_CHAT_ID")  # chỉ người này được ra lệnh/duyệt
 TELEGRAM_WEBHOOK_SECRET = _env("TELEGRAM_WEBHOOK_SECRET")
 
+# --- Gmail (kênh điều khiển chính: duyệt nháp + lệnh tra cứu qua email) ---
+# Agent gửi thư từ Gmail của anh cho chính anh. Mật khẩu ứng dụng: myaccount.google.com/apppasswords
+GMAIL_DIA_CHI = _env("GMAIL_DIA_CHI")
+GMAIL_MAT_KHAU_UD = _env("GMAIL_MAT_KHAU_UD")
+# email | telegram — mặc định email khi đã điền GMAIL_DIA_CHI
+KENH_BAO_ANH = (_env("KENH_BAO_ANH") or ("email" if GMAIL_DIA_CHI else "telegram")).lower()
+
 # Địa chỉ internet công khai của agent (đường hầm Cloudflare/ngrok, hoặc Render).
 # Để trống = chạy trên máy nhà không có đường hầm: Telegram tự hỏi tin mới (polling),
 # Facebook/Zalo chưa nhận được tin.
@@ -78,8 +85,11 @@ def kiem_tra_cau_hinh() -> list[str]:
             if CLAUDE_NGUON == "goi"
             else {"ANTHROPIC_API_KEY": os.getenv("ANTHROPIC_API_KEY", "")}
         ),
-        "TELEGRAM_BOT_TOKEN": TELEGRAM_BOT_TOKEN,
-        "TELEGRAM_OWNER_CHAT_ID": TELEGRAM_OWNER_CHAT_ID,
+        **(
+            {"GMAIL_DIA_CHI": GMAIL_DIA_CHI, "GMAIL_MAT_KHAU_UD": GMAIL_MAT_KHAU_UD}
+            if KENH_BAO_ANH == "email"
+            else {"TELEGRAM_BOT_TOKEN": TELEGRAM_BOT_TOKEN, "TELEGRAM_OWNER_CHAT_ID": TELEGRAM_OWNER_CHAT_ID}
+        ),
         "KIOTVIET_CLIENT_ID": KIOTVIET_CLIENT_ID,
         "KIOTVIET_CLIENT_SECRET": KIOTVIET_CLIENT_SECRET,
         "KIOTVIET_RETAILER": KIOTVIET_RETAILER,

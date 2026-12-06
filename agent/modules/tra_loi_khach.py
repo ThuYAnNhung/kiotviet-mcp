@@ -1,11 +1,11 @@
 """CHỨC NĂNG 1: Trả lời khách tự động (Messenger, bình luận Fanpage, Zalo OA, hoặc dán qua Telegram).
 
-Luồng: tin khách → Claude soạn (tự tra giá/tồn kho) → gửi bản nháp về Telegram → anh bấm ✅ mới gửi khách.
+Luồng: tin khách → Claude soạn (tự tra giá/tồn kho) → gửi bản nháp cho anh (Gmail) → anh duyệt (trả lời OK) mới gửi khách.
 """
 import logging
 
 from .. import brain, storage
-from ..kenh import telegram
+from ..kenh import bao_anh
 
 log = logging.getLogger(__name__)
 
@@ -19,12 +19,14 @@ TEN_KENH = {
     "fb_comment": "Bình luận Fanpage",
     "zalo": "Zalo OA",
     "telegram": "Dán từ Telegram",
+    "email": "Dán từ email",
 }
+KENH_DAN_TAY = ("telegram", "email")  # anh dán tin khách vào, tự copy câu trả lời
 
 
 def xu_ly_tin_khach(kenh: str, khach_id: str, text: str, ten: str = "") -> str:
-    """Soạn trả lời cho một tin khách và gửi bản nháp về Telegram. Trả về mã nháp."""
-    lich_su = storage.lay_chat(kenh, khach_id) if kenh != "telegram" else []
+    """Soạn trả lời cho một tin khách và gửi bản nháp cho anh (Gmail). Trả về mã nháp."""
+    lich_su = storage.lay_chat(kenh, khach_id) if kenh not in KENH_DAN_TAY else []
     storage.luu_chat(kenh, khach_id, "khach", text)
 
     if lich_su:
@@ -39,17 +41,17 @@ def xu_ly_tin_khach(kenh: str, khach_id: str, text: str, ten: str = "") -> str:
         nhap = brain.hoi_claude(HE_THONG, yeu_cau, chuc_nang="tra_loi_khach")
     except Exception as e:  # noqa: BLE001
         log.exception("Lỗi soạn trả lời")
-        telegram.gui(f"⚠️ Không soạn được trả lời cho khách ({TEN_KENH.get(kenh, kenh)}): {e}\n\nTin khách: {text}")
+        bao_anh.gui(f"⚠️ Không soạn được trả lời cho khách ({TEN_KENH.get(kenh, kenh)}): {e}\n\nTin khách: {text}")
         return ""
 
     bn_id = storage.tao_ban_nhap(
         "tra_loi_khach", kenh, khach_id, nhap, {"tin_khach": text, "ten": ten}
     )
     ai = f" — {ten}" if ten else ""
-    if kenh == "telegram":
+    if kenh in KENH_DAN_TAY:
         # Chế độ dán tay: anh tự copy gửi khách, không cần nút gửi
-        telegram.gui(f"💬 Gợi ý trả lời:\n\n{nhap}")
+        bao_anh.gui(f"💬 Gợi ý trả lời:\n\n{nhap}")
         storage.cap_nhat_ban_nhap(bn_id, trang_thai="da_gui")
     else:
-        telegram.gui_ban_nhap(f"📩 {TEN_KENH.get(kenh, kenh)}{ai}\nKhách: {text}", nhap, bn_id)
+        bao_anh.gui_ban_nhap(f"📩 {TEN_KENH.get(kenh, kenh)}{ai}\nKhách: {text}", nhap, bn_id)
     return bn_id

@@ -3,7 +3,8 @@
 Chạy:  uvicorn agent.server:app --host 0.0.0.0 --port 8000
 
 Webhook:
-  /webhook/telegram   — lệnh và nút duyệt của anh
+  Gmail (mặc định)    — lệnh và duyệt nháp của anh qua email (agent tự đọc hộp thư)
+  /webhook/telegram   — lệnh và nút duyệt khi đặt KENH_BAO_ANH=telegram
   /webhook/facebook   — tin Messenger + bình luận Fanpage
   /webhook/zalo       — tin Zalo OA
 Lịch:
@@ -19,7 +20,7 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Requ
 from fastapi.responses import PlainTextResponse
 
 from . import config, storage
-from .kenh import facebook, telegram, zalo
+from .kenh import facebook, gmail, telegram, zalo
 from .modules import dang_bai, dieu_khien, dong_bo_san_pham, tra_loi_khach
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -47,7 +48,14 @@ async def lifespan(_app: FastAPI):
     lich.start()
 
     poll = None
-    if config.TELEGRAM_BOT_TOKEN:
+    if config.KENH_BAO_ANH == "email":
+        if config.GMAIL_DIA_CHI and config.GMAIL_MAT_KHAU_UD:
+            poll = gmail.ChayGmail(dieu_khien.xu_ly_thu)
+            poll.start()
+            log.info("Kênh điều khiển: Gmail (đọc thư mỗi %s giây). Telegram tắt.", gmail.ChayGmail.CHU_KY_GIAY)
+        else:
+            log.warning("Kênh điều khiển Gmail chưa có GMAIL_DIA_CHI / GMAIL_MAT_KHAU_UD")
+    elif config.TELEGRAM_BOT_TOKEN:
         if config.PUBLIC_URL:
             log.info("Telegram webhook: %s", telegram.dat_webhook(config.PUBLIC_URL.rstrip("/") + "/webhook/telegram"))
         else:

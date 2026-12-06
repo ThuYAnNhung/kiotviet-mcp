@@ -10,7 +10,7 @@ import logging
 import random
 
 from .. import brain, kiotviet, storage
-from ..kenh import telegram
+from ..kenh import bao_anh
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +57,7 @@ def soan_bai(chu_de: str = "") -> None:
         elif chu_de:
             yeu_cau = f"Viết bài chia sẻ kiến thức chăn nuôi/thú y về chủ đề: {chu_de}"
         else:
-            telegram.gui("⚠️ Hôm nay không tìm được sản phẩm còn hàng để đăng bài.")
+            bao_anh.gui("⚠️ Hôm nay không tìm được sản phẩm còn hàng để đăng bài.")
             return
 
         bai = brain.hoi_claude_json(HE_THONG, yeu_cau, SCHEMA, chuc_nang="dang_bai")
@@ -72,7 +72,7 @@ def soan_bai(chu_de: str = "") -> None:
         tieu_de = "📝 BÀI ĐĂNG FACEBOOK" + (f" — {sp['ten']}" if sp else "")
         if sp and sp.get("anh"):
             tieu_de += f"\n🖼 Ảnh: {sp['anh']}"
-        telegram.gui_ban_nhap(tieu_de, noi_dung, bn_id)
+        bao_anh.gui_ban_nhap(tieu_de, noi_dung, bn_id)
     except Exception as e:  # noqa: BLE001
         log.exception("Lỗi soạn bài")
-        telegram.gui(f"⚠️ Lỗi khi soạn bài đăng: {e}")
+        bao_anh.gui(f"⚠️ Lỗi khi soạn bài đăng: {e}")

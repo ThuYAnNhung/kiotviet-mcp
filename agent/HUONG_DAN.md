@@ -6,15 +6,25 @@ Bản đầy đủ, luôn mới nhất: sổ tay "Agent An Nhung – Sổ tay v�
 | Chức năng | File | Cách dùng |
 |---|---|---|
 | Trả lời khách (Messenger, bình luận Fanpage, Zalo OA) | `modules/tra_loi_khach.py` | Tự động khi có tin; cần đường hầm `PUBLIC_URL` |
-| Soạn trả lời khi anh dán tin | `modules/tra_loi_khach.py` | `/khach <tin khách>` |
-| Tư vấn thú y | `modules/tu_van_thu_y.py` | `/bacsi <mô tả ca bệnh>` |
-| Soạn bài Facebook lẻ | `modules/dang_bai.py` | `/dangbai [sản phẩm]` (lịch tự đăng TẮT vì trùng tác vụ 1h42) |
-| Tra kho | `modules/dieu_khien.py` | `/ton <tên sp>` |
-| Đổi model, xem chi phí | `modules/dieu_khien.py` | `/model opus\|sonnet`, `/chiphi` |
+| Soạn trả lời khi anh dán tin | `modules/tra_loi_khach.py` | thư tiêu đề `khach <tin khách>` |
+| Tư vấn thú y | `modules/tu_van_thu_y.py` | thư tiêu đề `bacsi <mô tả ca bệnh>` |
+| Soạn bài Facebook lẻ | `modules/dang_bai.py` | thư tiêu đề `dangbai [sản phẩm]` (lịch tự đăng TẮT vì trùng tác vụ 1h42) |
+| Tra kho | `modules/dieu_khien.py` | thư tiêu đề `ton <tên sp>` |
+| Đổi model, xem chi phí | `modules/dieu_khien.py` | `model opus\|sonnet`, `chiphi` |
 
-Không có gì được gửi cho khách hay đăng lên Page khi anh chưa bấm ✅ Gửi trên Telegram.
+## Điều khiển bằng Gmail (từ 07/12/2026, Telegram đã tắt)
+- Ra lệnh: gửi thư cho chính mình, TIÊU ĐỀ là lệnh (có dấu hay không đều được), nội dung dài viết trong thân thư.
+  Thư `huongdan` để xem lại hướng dẫn. Agent đọc hộp thư mỗi 1 phút, trả lời nối vào đúng luồng thư.
+- Duyệt nháp: thư tiêu đề `[An Nhung DUYỆT #mã]`. Bấm Trả lời, gõ `OK` (gửi), `SỬA: nội dung mới` (em gửi lại bản mới để xem), hoặc `BỎ`.
+- Chỉ thư có nhãn Đã gửi của chính Gmail anh mới được tính: người ngoài giả địa chỉ anh không ra lệnh được.
+  Thư lệnh lạ (không bắt đầu bằng tên lệnh) được bỏ qua, nên ghi chú anh tự gửi mình không bị đụng tới.
+- Cài: `bash agent/mac/nhap_gmail.sh` (hỏi địa chỉ Gmail + mật khẩu ứng dụng 16 chữ từ
+  myaccount.google.com/apppasswords, thử đăng nhập, ghi `.env`, khởi động lại agent).
+- Muốn quay lại Telegram: đặt `KENH_BAO_ANH=telegram` trong `.env` rồi khởi động lại.
 
-## Cài trên máy Mac (giai đoạn 1: chỉ Telegram, không cần đường hầm)
+Không có gì được gửi cho khách hay đăng lên Page khi anh chưa trả lời OK.
+
+## Cài trên máy Mac (giai đoạn 1: không cần đường hầm; bước Telegram dưới đây đã thay bằng Gmail)
 1. Tạo bot: nhắn @BotFather trên Telegram, gõ `/newbot`, lưu token.
 2. Trên Mac, mở Terminal:
    ```
