@@ -109,7 +109,11 @@ def _hoi_qua_goi(he_thong: str, tin_nhan: str | list, *, dung_kho: bool, chuc_na
         tra = f"{sys.executable} -m agent.tra_kho"
         he_thong += (
             "\n\n# TRA KHO\nĐể tra sản phẩm/giá/tồn trong kho KiotViet, chạy đúng lệnh Bash: "
-            f'{tra} "từ khóa". Luôn tra trước khi báo giá, báo còn/hết hàng hoặc đề xuất thuốc.'
+            f'{tra} "từ khóa 1" "từ khóa 2" ... (tối đa 12 từ khóa, mỗi từ khóa tra riêng). '
+            "Lệnh phải bắt đầu NGUYÊN VĂN như trên: không cd, không biến, không vòng lặp for, "
+            "không nối lệnh bằng ; && |, không head/grep. Lệnh khác sẽ bị chặn. "
+            "Muốn tra nhiều hoạt chất thì đưa hết vào một lệnh. "
+            "Luôn tra trước khi báo giá, báo còn/hết hàng hoặc đề xuất thuốc."
         )
         lenh += ["--tools", "Bash", "--allowedTools", f"Bash({tra}:*)"]
     else:

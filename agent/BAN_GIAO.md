@@ -28,6 +28,9 @@ Sổ tay vận hành: https://claude.ai/artifact/W249DqdJvof5fhdWBLiaY4 (mục 6
 - Anh chốt: duyệt bằng trả lời thư (OK / SỬA: … / BỎ); mọi lệnh tra cứu qua email; TẮT Telegram; gửi từ chính Gmail của anh cho anh (nhãn AnNhung-Agent); Gmail đã bật xác minh 2 bước.
 - Mã: `agent/kenh/gmail.py` (SMTP gửi, IMAP đọc mỗi 60 giây, chỉ tính thư có nhãn \\Sent + From đúng địa chỉ anh, bỏ thư có header X-AnNhung-Agent), `agent/kenh/bao_anh.py` (một chỗ gửi tin cho anh, chọn kênh theo `KENH_BAO_ANH`), `dieu_khien.xu_ly_thu`. Thử: `tests/test_gmail.py`.
 - Cài trên Mac: anh tạo mật khẩu ứng dụng (myaccount.google.com/apppasswords) rồi chạy `bash agent/mac/nhap_gmail.sh` trong Terminal (tự thử đăng nhập, ghi .env, khởi động lại agent).
+- ✅ ĐÃ CHẠY THẬT 07/12 06:20: `GMAIL_DIA_CHI`, `GMAIL_MAT_KHAU_UD`, `KENH_BAO_ANH=email` đã có trong .env trên Mac (anh dán mật khẩu ứng dụng vào chat → NÊN THU HỒI mật khẩu đó, tạo cái mới và chạy `bash agent/mac/nhap_gmail.sh`).
+  Đã thử: huongdan, ton ivermectin, bacsi (ca thiếu tin → hỏi 5 câu; ca đủ tin → phác đồ có mã/giá/tồn thật), khach 5 enro. Chưa thử duyệt OK/SỬA/BỎ thật (chưa có tin khách từ Facebook/Zalo).
+- Đã sửa 07/12: tra kho trước đây sai hoàn toàn (KiotViet bỏ qua tham số `kw` → trả hàng bất kỳ; tồn nằm trong `inventories` → luôn 0). Nay dùng `name` + cộng tồn các kho. Lệnh tra kho nhận nhiều từ khóa một lần (Claude từng bị chặn khi tự viết vòng lặp for). `main.py` (MCP server cũ) vẫn dùng `kw`, chưa sửa.
 - Cần kiểm khi thử thật: điện thoại có báo thư tự gửi cho mình không (Gmail đôi khi không báo thư từ chính mình).
 
 ## Kiến thức agent (agent/kien_thuc/)
