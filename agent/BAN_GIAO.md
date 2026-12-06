@@ -18,8 +18,8 @@ Sổ tay vận hành: https://claude.ai/artifact/W249DqdJvof5fhdWBLiaY4 (mục 6
 - AI chạy bằng GÓI CLAUDE của anh qua `claude -p` (không dùng API trả phí). Agent chỉ được chạy đúng lệnh tra kho `python -m agent.tra_kho` (chỉ đọc).
 
 ## VIỆC CÒN DỞ (làm đầu tiên ở chat mới)
-1. `CLAUDE_CODE_OAUTH_TOKEN` còn trống. Lần chạy `bash agent/mac/lay_ma_claude.sh` trước hết 10 phút mà anh chưa bấm cho phép. Kết nối thư mục CLAUDE trên Mac (list_computer_folders → request_computer_folder), chạy lại lệnh đó ở chế độ nền, nhắc anh bấm Authorize trên trình duyệt Mac qua TeamViewer, rồi kiểm tra `.env` (chỉ kiểm có/không, không in mã).
-2. `TELEGRAM_OWNER_CHAT_ID` còn trống. Anh nhắn bot một câu; agent ghi nhật ký "Tin từ người lạ: chat_id=…, tên=…" vào `~/Library/Logs/annhung-agent.log` (lần kiểm tra cuối không thấy tệp nhật ký này, cần xem lại đường dẫn log trong plist). Đối chiếu tên Telegram của anh rồi điền số vào `.env`, `launchctl kickstart -k gui/$(id -u)/vn.annhung.agent`.
+1. ✅ XONG 06/12 23:56: `CLAUDE_CODE_OAUTH_TOKEN` đã có (108 ký tự, đã thử đăng nhập được). Lần đầu mã bị cắt còn 79 ký tự vì khung 80 cột; script đã sửa (khung 300 cột, kiểm độ dài, thử mã trước khi ghi). Trước đó: Lần chạy `bash agent/mac/lay_ma_claude.sh` trước hết 10 phút mà anh chưa bấm cho phép. Kết nối thư mục CLAUDE trên Mac (list_computer_folders → request_computer_folder), chạy lại lệnh đó ở chế độ nền, nhắc anh bấm Authorize trên trình duyệt Mac qua TeamViewer, rồi kiểm tra `.env` (chỉ kiểm có/không, không in mã).
+2. `TELEGRAM_OWNER_CHAT_ID` còn trống. Anh nhắn bot một câu; agent ghi nhật ký "Tin từ người lạ: chat_id=…, tên=…" vào `~/Library/Logs/annhung-agent.log` (tệp này đã bị xóa khi agent đang chạy nên không thấy; `launchctl kickstart -k` tạo lại, đã có từ 06/12 23:56). Đối chiếu tên Telegram của anh rồi điền số vào `.env`, `launchctl kickstart -k gui/$(id -u)/vn.annhung.agent`.
 3. Thử trên Telegram: `/help`, `/ton ivermectin`, `/bacsi heo 50kg sốt bỏ ăn 2 ngày`, `/khach 5 enro`.
 4. Cập nhật sổ tay mục cài đặt Mac theo tệp này.
 - Đưa bản sửa sang Mac: đẩy lên nhánh, trên Mac `git fetch` + xem `git diff --raw HEAD <sha>` + `git merge --ff-only <sha>`.
