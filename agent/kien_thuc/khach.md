@@ -22,7 +22,28 @@ Mọi tin đều về Telegram cho anh An duyệt trước khi gửi. Chỉ tr�
 - Kết tin bằng 1 lời mời phù hợp: gửi thêm ảnh/clip, đặt hàng, hoặc gọi 0988 370 387.
 - Không xin mật khẩu, mã OTP, số tài khoản của khách. Không nhắc tên đối tác này với đối tác khác.
 
-## Bảng tên viết tắt thuốc (anh An cung cấp, bổ sung dần)
+## Bảng tên viết tắt thuốc (anh An cung cấp 05–06/12/2026, bổ sung dần)
+QUY TẮC CHUNG: một hoạt chất thường có nhiều dạng: nước uống (1 lít, 500ml), tiêm (100ml, 20ml), bột trộn hoặc hòa tan (100g, 1kg). Khách chỉ ghi tên viết tắt mà kho có nhiều dạng hoặc quy cách thì PHẢI hỏi lại khách lấy dạng nào, quy cách nào; không tự chọn.
+- enro = enrofloxacin. Có 3 dạng: nước uống (1 lít, nửa lít), tiêm (100ml, 20ml), trộn (100g, 1kg) → luôn hỏi dạng và quy cách.
+- colis = colistin. Giống enro: 3 dạng nước uống, tiêm, trộn → luôn hỏi.
+- genta = gentamicin
+- linspec, speclin = lincomycin + spectinomycin. Có dạng tiêm và dạng trộn ăn hoặc hòa tan → hỏi.
+- tia = tiamulin
+- oxytetra = oxytetracycline
+- ive, bive = ivermectin (bive thường là Bivermectin)
+- sulfa, trisulfa = sulfa + trimethoprim
+- timi, tilmi = tilmicosin
+- cef = ceftiofur
+- kana = kanamycin
+- analgin = analgin (hạ sốt); para = paracetamol (hạ sốt)
+- dexa = dexamethasone
+- ade = vitamin ADE
+- b, bcomplex = vitamin B.complex (chữ "b" đứng một mình chỉ hiểu là B.complex khi khách đang đặt thuốc)
+- buta = butaphosphan + B12 (giải độc, bổ)
+- sắt = sắt dextran
+- gluco, gluco kc = điện giải (glucose + K + C)
+- men = men vi sinh
+- oxytocin = oxytocin
 - amox = amoxicillin
 - ampi = ampikana
 - tylo = tylosin
