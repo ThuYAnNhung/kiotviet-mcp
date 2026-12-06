@@ -1,0 +1,17 @@
+# Cấu hình deploy Render.com (Blueprint). Hướng dẫn: README.md mục 1.4.
+services:
+  - type: web
+    name: kiotviet-mcp
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      # Render sẽ hỏi anh nhập 3 giá trị này lúc tạo (không lưu trong GitHub)
+      - key: KIOTVIET_RETAILER
+        sync: false
+      - key: KIOTVIET_CLIENT_ID
+        sync: false
+      - key: KIOTVIET_CLIENT_SECRET
+        sync: false

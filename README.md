@@ -116,22 +116,15 @@ Trong Inspector chọn Transport **SSE**, URL `http://localhost:8000/mcp`, bấm
 
 ### 1.4. Đưa server lên mạng (Render.com)
 
-Trợ lý AI trên mạng (Gemini Spark, Claude.ai) cần một địa chỉ `https://` công khai. Cách dễ nhất là Render.com:
+Trợ lý AI trên mạng (Gemini Spark, Claude.ai) cần một địa chỉ `https://` công khai. Repo đã có sẵn file `render.yaml` nên chỉ cần vài cú bấm:
 
-1. Đăng nhập [render.com](https://render.com) bằng GitHub → **New** → **Web Service** → chọn repo `ThuYAnNhung/kiotviet-mcp`.
-2. Điền:
-
-   | Mục | Giá trị |
-   |---|---|
-   | Branch | `main` |
-   | Runtime | Python 3 |
-   | Build Command | `pip install -r requirements.txt` |
-   | Start Command | `uvicorn main:app --host 0.0.0.0 --port $PORT` |
-   | Health Check Path | `/` |
-
-3. Mục **Environment** → thêm 3 biến `KIOTVIET_RETAILER`, `KIOTVIET_CLIENT_ID`, `KIOTVIET_CLIENT_SECRET`.
-4. Bấm **Create Web Service**, chờ trạng thái **Live**. Địa chỉ có dạng `https://kiotviet-mcp-xxxx.onrender.com`.
+1. Đăng nhập [render.com](https://render.com) bằng tài khoản GitHub.
+2. Bấm **New** → **Blueprint** → chọn repo `ThuYAnNhung/kiotviet-mcp` (lần đầu Render sẽ xin quyền đọc repo, bấm đồng ý).
+3. Render đọc `render.yaml` và hỏi 3 giá trị: `KIOTVIET_RETAILER`, `KIOTVIET_CLIENT_ID`, `KIOTVIET_CLIENT_SECRET` → dán mã từ KiotViet (mục 1.2) → **Apply**.
+4. Chờ trạng thái **Live** (2–5 phút). Địa chỉ có dạng `https://kiotviet-mcp-xxxx.onrender.com`.
 5. Mở `https://kiotviet-mcp-xxxx.onrender.com/` thấy `{"status":"ok"}` là xong.
+
+Không muốn dùng Blueprint thì tạo tay: **New** → **Web Service** → chọn repo, Build Command `pip install -r requirements.txt`, Start Command `uvicorn main:app --host 0.0.0.0 --port $PORT`, Health Check Path `/`, rồi thêm 3 biến môi trường ở mục **Environment**.
 
 Lưu ý gói **Free** của Render: server tự ngủ sau ~15 phút không dùng, lần hỏi đầu tiên sau đó chờ khoảng 30–60 giây. Muốn trả lời ngay thì dùng gói trả phí thấp nhất.
 
@@ -156,29 +149,33 @@ Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"* hoặc *"Khách 091
 | Trợ lý trả về | Nguyên nhân | Cách xử lý |
 |---|---|---|
 | `Lỗi: Không lấy được token xác thực KiotViet` | Thiếu hoặc sai `KIOTVIET_CLIENT_ID` / `KIOTVIET_CLIENT_SECRET` | Kiểm tra lại biến môi trường trên Render, bấm **Manual Deploy** để nạp lại |
-| `Lỗi gọi KiotViet API (Mã: 401)` | Sai `KIOTVIET_RETAILER` hoặc token hết hạn | Kiểm tra tên gian hàng (chỉ phần đầu, không có `.kiotviet.vn`) |
-| `Lỗi xử lý: ... Failed to resolve` / không kết nối được | Sai địa chỉ API (xem lỗi 1 ở mục 1.7) | Sửa theo mục 1.7 |
-| Tồn kho luôn ra 0 | Thiếu `includeInventory=true` (xem lỗi 2 ở mục 1.7) | Sửa theo mục 1.7 |
+| `Lỗi: KiotViet từ chối xác thực` | Sai `KIOTVIET_RETAILER` | Kiểm tra tên gian hàng (chỉ phần đầu, không có `.kiotviet.vn`) |
+| `Lỗi gọi KiotViet API (Mã: 429)` | Gọi quá nhiều lần trong thời gian ngắn | Chờ vài phút rồi hỏi lại |
+| Tìm tên không ra nhưng chắc chắn có hàng | Gõ khác tên trên KiotViet | Gõ một phần tên ngắn hơn, hoặc gõ đúng mã hàng |
 | Trợ lý báo không kết nối được MCP | Dán thiếu `/mcp`, chọn sai kiểu kết nối, hoặc server Render đang ngủ | Dán đủ `.../mcp`, chọn SSE, mở trang `/` cho server thức rồi thử lại |
 
 Xem nhật ký lỗi: Render → service → tab **Logs**.
 
-### 1.7. Những chỗ cần sửa trong main.py
+### 1.7. Các lỗi đã sửa và còn lại trong main.py
 
-Em đã đọc kỹ `main.py` và đối chiếu tài liệu Public API KiotViet. Các chỗ dưới đây **chưa sửa** trong code, xếp theo mức độ quan trọng:
+Đã sửa (06/12/2026). Server **chỉ đọc** dữ liệu KiotViet, không thêm, sửa hay xoá gì:
 
-| # | Mức độ | Vấn đề | Cách sửa |
-|---|---|---|---|
-| 1 | 🔴 Nặng | Địa chỉ API đang là `https://public.kiotviet.vn/...`. Địa chỉ Public API của KiotViet (bán lẻ) là `https://public.kiotapi.com/...` → hai công cụ có thể không chạy được | Đổi cả 2 chỗ sang `https://public.kiotapi.com` |
-| 2 | 🔴 Nặng | API sản phẩm chỉ trả tồn kho khi có `includeInventory=true`; tồn nằm trong mảng `inventories` (mỗi chi nhánh một dòng), không phải trường `onHand` ở ngoài → tồn kho có thể luôn ra 0 | Thêm `includeInventory=true`, cộng `onHand` trong `inventories` (hoặc ghi riêng từng chi nhánh / kho 21, kho 31) |
-| 3 | 🟠 Vừa | Tham số tìm kiếm `kw` (sản phẩm) và `searchText` (khách hàng) chưa thấy trong tài liệu; tài liệu dùng `name`, `code`, `contactNumber` | Gọi thử với tài khoản thật; nếu không lọc được thì đổi tham số |
-| 4 | 🟠 Vừa | Chữ tìm kiếm ghép thẳng vào URL (`?kw={...}`): tên có dấu cách, `&`, `+` sẽ bị hỏng | Dùng `requests.get(url, params={...})` |
-| 5 | 🟡 Nhẹ | Mỗi lần hỏi đều xin token mới (token KiotViet sống ~24 giờ) → chậm và dễ bị giới hạn lượt gọi | Lưu token trong bộ nhớ, chỉ xin lại khi gần hết hạn |
-| 6 | 🟡 Nhẹ | Middleware `@app.middleware("http")` bọc cả luồng SSE: mỗi khi trợ lý ngắt kết nối, log hiện `AssertionError: Unexpected message` (đã chạy thử thấy) | Viết lại middleware dạng ASGI thuần, hoặc chỉ bọc các đường dẫn không phải SSE |
-| 7 | 🟡 Nhẹ | Server chỉ hỗ trợ kiểu SSE (kiểu cũ). Chuẩn MCP mới là **Streamable HTTP**; một số trợ lý mới có thể bỏ SSE | Thêm `mcp.streamable_http_app()` song song khi cần |
-| 8 | 🟡 Nhẹ | `requirements.txt` cho phép `mcp` 1.2 → 1.x mới nhất; bản mới có thể đổi cách gọi `FastMCP(sse_path=...)` | Ghim bản đã chạy được. Đã chạy thử OK với `mcp==1.30.0` (Python 3.13) |
+| # | Lỗi cũ | Đã sửa |
+|---|---|---|
+| 1 | Địa chỉ API sai `public.kiotviet.vn` | Đổi sang `https://public.kiotapi.com` |
+| 2 | Tồn kho có thể luôn ra 0 | Thêm `includeInventory=true`; hiện **tổng tồn** và **tồn từng chi nhánh/kho** |
+| 3 | Tham số tìm kiếm không có trong tài liệu (`kw`, `searchText`) | Sản phẩm: tìm theo `name`, không ra thì tìm đúng mã hàng. Khách: gõ số → tìm theo SĐT (bỏ dấu chấm, cách); gõ chữ → tìm theo tên, không ra thì theo mã khách |
+| 4 | Chữ tìm kiếm ghép thẳng vào URL | Gửi qua `params`, tên có dấu cách, `&`, `+` vẫn đúng |
+| 5 | Mỗi lần hỏi xin token mới | Giữ token ~24 giờ, tự xin lại khi hết hạn hoặc bị từ chối |
+| 8 | Phiên bản `mcp` không ghim | Ghim `mcp==1.30.0` (đã chạy thử) |
 
-Khi anh muốn, em sửa các mục trên trong một lần.
+Còn lại, chưa gấp:
+
+| # | Vấn đề | Ghi chú |
+|---|---|---|
+| 6 | Log hiện `AssertionError: Unexpected message` mỗi khi trợ lý ngắt kết nối | Không ảnh hưởng kết quả; sửa khi viết lại middleware |
+| 7 | Chỉ hỗ trợ kiểu kết nối SSE | Thêm Streamable HTTP khi trợ lý nào đó bỏ SSE |
+| — | Tham số tìm kiếm (mục 3) theo tài liệu KiotViet, chưa thử với tài khoản thật | Sau khi deploy, hỏi thử vài sản phẩm/khách để xác nhận |
 
 ---
 
