@@ -840,6 +840,140 @@ def hang_lai_mong(ten_hoac_ma_san_pham: str = "", nhom_hang: str = "", bien_toi_
         return f"Lỗi xử lý: {e}"
 
 
+# ---- Doanh số theo NHÓM KHÁCH (chương trình khuyến mãi, vd. "Chương trình Bia 2027") ----
+MOC_MAC_DINH = "7600000,11500000,15900000"  # mốc quà Tết 2027: Coca / Tiger 250-Larue / Heineken-Tiger 330
+TEN_MOC = {7_600_000: "Mốc 1 (Coca)", 11_500_000: "Mốc 2 (Tiger 250/Larue)", 15_900_000: "Mốc 3 (Heineken/Tiger 330)"}
+HD_HUY = 2  # trạng thái hóa đơn: 1 hoàn thành, 2 đã huỷ, 3 đang xử lý, 5 không giao được
+_nhom_cache: dict = {}
+
+
+def doc_ngay_nhap(s: str, mac_dinh: date) -> date:
+    """Nhận '01/12/2026', '1/12/2026' hoặc '2026-12-01'."""
+    s = (s or "").strip()
+    if not s:
+        return mac_dinh
+    for kieu in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(s, kieu).date()
+        except ValueError:
+            pass
+    raise ValueError(f"Ngày '{s}' không đúng dạng dd/mm/yyyy")
+
+
+def nhom_cua_khach(c: dict) -> list[str]:
+    ten = []
+    if c.get("groups"):
+        ten += [x.strip() for x in str(c["groups"]).split(",") if x.strip()]
+    for g in c.get("customerGroupDetails") or []:
+        if g.get("groupName"):
+            ten.append(g["groupName"])
+    return ten
+
+
+def khach_trong_nhom(ten_nhom: str, so_trang: int = 80) -> list[dict]:
+    """Mọi khách có nhóm khớp ten_nhom (so không dấu, chứa nhau). Nhớ 30 phút."""
+    khoa = bo_dau(ten_nhom)
+    if khoa in _nhom_cache and time.time() - _nhom_cache[khoa][0] < 1800:
+        return _nhom_cache[khoa][1]
+    ds = []
+    for trang in range(so_trang):  # tối đa 8.000 khách
+        data = (goi_api("/customers", {"includeCustomerGroup": "true", "pageSize": 100,
+                                       "currentItem": trang * 100}) or {}).get("data") or []
+        for c in data:
+            if any(khoa in bo_dau(n) for n in nhom_cua_khach(c)):
+                ds.append(c)
+        if len(data) < 100:
+            break
+    _nhom_cache[khoa] = (time.time(), ds)
+    return ds
+
+
+def doanh_so_theo_khach(tu: date, den: date, so_trang: int = 150) -> dict:
+    """{customerId: {"tien": tổng hóa đơn, "so_hd": n}} — bỏ hóa đơn huỷ, CHƯA trừ hàng trả."""
+    params = {"fromPurchaseDate": tu.isoformat(), "toPurchaseDate": (den + timedelta(days=1)).isoformat(),
+              "orderBy": "purchaseDate", "orderDirection": "Asc", "pageSize": 100}
+    kq: dict = {}
+    for trang in range(so_trang):  # tối đa 15.000 hóa đơn
+        data = (goi_api("/invoices", {**params, "currentItem": trang * 100}) or {}).get("data") or []
+        for hd in data:
+            if hd.get("status") == HD_HUY:
+                continue
+            ngay_hd = doc_ngay(hd.get("purchaseDate"))
+            if ngay_hd and not (tu <= ngay_hd <= den):
+                continue
+            k = hd.get("customerId") or hd.get("customerCode")
+            if not k:
+                continue
+            m = kq.setdefault(k, {"tien": 0.0, "so_hd": 0})
+            m["tien"] += float(hd.get("total") or 0)
+            m["so_hd"] += 1
+        if len(data) < 100:
+            break
+    return kq
+
+
+def danh_gia_moc(ds: float, moc: list[float]) -> tuple[str, str]:
+    """(mốc đã đạt + số thùng, còn thiếu để lên mốc / thêm 1 thùng kế tiếp)."""
+    dat = [m for m in moc if ds >= m]
+    if not dat:
+        return "Chưa đạt", f"{so(moc[0] - ds)} → {TEN_MOC.get(moc[0], so(moc[0]))}"
+    cao = dat[-1]
+    n = int(ds // cao)
+    o_dat = f"{TEN_MOC.get(cao, so(cao))} × {n} thùng"
+    sau = [m for m in moc if m > ds]
+    if sau:
+        return o_dat, f"{so(sau[0] - ds)} → {TEN_MOC.get(sau[0], so(sau[0]))}"
+    return o_dat, f"{so(cao * (n + 1) - ds)} → thùng thứ {n + 1}"
+
+
+@cong_cu
+def doanh_so_nhom_khach(ten_nhom: str, tu_ngay: str = "01/12/2026", den_ngay: str = "",
+                        moc: str = MOC_MAC_DINH) -> str:
+    """Tổng DOANH SỐ MUA của mọi khách trong một NHÓM KHÁCH KiotViet (vd. "Chương trình Bia 2027"),
+    xếp từ nhiều xuống ít, kèm MỐC QUÀ đã đạt và số tiền còn thiếu để lên mốc kế tiếp.
+
+    ten_nhom: tên nhóm khách trên KiotViet (không cần gõ dấu, chỉ cần chứa một phần tên).
+    tu_ngay / den_ngay: dd/mm/yyyy. Để trống den_ngay = hôm nay.
+    moc: các mốc doanh số, cách nhau dấu phẩy (mặc định mốc quà Tết 2027: 7,6tr / 11,5tr / 15,9tr).
+
+    Doanh số = tổng tiền hóa đơn (sau giảm giá hóa đơn), BỎ hóa đơn huỷ, CHƯA trừ hàng trả và CHƯA
+    loại hãng không tính (Bayer, Boehringer…). Chỉ đọc, không sửa gì trên KiotViet.
+    """
+    nhom = (ten_nhom or "").strip()
+    if not nhom:
+        return "Vui lòng nhập tên nhóm khách (vd. 'Chương trình Bia 2027')."
+    try:
+        tu = doc_ngay_nhap(tu_ngay, date(2026, 12, 1))
+        den = doc_ngay_nhap(den_ngay, date.today())
+        ds_moc = sorted(float(x) for x in re.split(r"[,;\s]+", moc or MOC_MAC_DINH) if x.strip())
+        khach = khach_trong_nhom(nhom)
+        if not khach:
+            return f"Không tìm thấy khách nào trong nhóm '{nhom}'."
+        doanh_so = doanh_so_theo_khach(tu, den)
+        dong = []
+        for c in khach:
+            m = doanh_so.get(c.get("id")) or doanh_so.get(c.get("code")) or {"tien": 0.0, "so_hd": 0}
+            dong.append((m["tien"], m["so_hd"], c))
+        dong.sort(key=lambda x: -x[0])
+        tong = sum(x[0] for x in dong)
+        dat = sum(1 for x in dong if x[0] >= ds_moc[0])
+        out = [f"Nhóm khách '{nhom}': {len(dong)} khách | Từ {ngay_vn(tu)} đến {ngay_vn(den)} | "
+               f"Tổng doanh số: {so(tong)} VNĐ | {dat} khách đã đạt mốc 1",
+               "(Chưa trừ hàng trả, chưa loại hãng không tính; bỏ hóa đơn huỷ.)", "",
+               "| # | Mã KH | Khách hàng | Số HĐ | Doanh số (VNĐ) | Mốc đã đạt | Còn thiếu |",
+               "|---|---|---|---|---|---|---|"]
+        for i, (tien, so_hd, c) in enumerate(dong, 1):
+            o_dat, thieu = danh_gia_moc(tien, ds_moc)
+            out.append(f"| {i} | {c.get('code')} | {o_bang(c.get('name'))} | {so_hd} | {so(tien)} | {o_dat} | {thieu} |")
+        return "\n".join(out)
+    except ValueError as e:
+        return f"Lỗi: {e}"
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
+    except Exception as e:
+        return f"Lỗi xử lý: {e}"
+
+
 # 2. Hai kiểu kết nối MCP trên cùng địa chỉ /mcp:
 #    - Streamable HTTP (chuẩn mới, Claude.ai dùng): POST /mcp  (POST / cũng nhận, phòng khi dán thiếu /mcp)
 #    - SSE (kiểu cũ): GET /mcp (Accept: text/event-stream) + POST /messages
