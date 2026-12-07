@@ -465,7 +465,13 @@ def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12)
         dong = dau + [""]
         vua = [r for r in ket_qua if r[2]]
         if vua:
-            dong.append(f"VỪA PHÂN KHÚC GIÁ (mức giá khách hay mua cùng nhóm ≈ {vua[0][3]:,.0f} VNĐ):")
+            nhom_hien = []
+            for sp, *_ in ket_qua[:SO_SP_HIEN]:
+                nhom = sp.get("categoryName") or "Khác"
+                if nhom in muc_gia and nhom not in nhom_hien:
+                    nhom_hien.append(nhom)
+            muc = "; ".join(f"{n} ≈ {muc_gia[n]:,.0f}" for n in nhom_hien) or f"chung ≈ {tat_ca_gia:,.0f}"
+            dong.append(f"VỪA PHÂN KHÚC GIÁ (giá khách hay mua theo nhóm hàng: {muc} VNĐ):")
         for i, (sp, t, vua_gia, moc, da_mua) in enumerate(ket_qua[:SO_SP_HIEN]):
             if i == len(vua) and vua and i < SO_SP_HIEN:
                 dong.append("NGOÀI PHÂN KHÚC GIÁ (tham khảo):")
