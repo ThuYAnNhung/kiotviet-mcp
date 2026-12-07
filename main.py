@@ -2,6 +2,8 @@ import os
 import re
 import threading
 import time
+import unicodedata
+from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
 import requests
@@ -103,55 +105,186 @@ def so(x) -> str:
     return f"{x:,.0f}" if float(x).is_integer() else f"{x:,.2f}"
 
 
-def dinh_dang_san_pham(item: dict, tach_kho: bool = False) -> str:
+def bo_dau(s: str) -> str:
+    """Bỏ dấu tiếng Việt, chữ thường: 'Gửi Công ty' -> 'gui cong ty'."""
+    s = unicodedata.normalize("NFD", (s or "").replace("đ", "d").replace("Đ", "D"))
+    return "".join(c for c in s if unicodedata.category(c) != "Mn").lower()
+
+
+# ---- Quy tắc kho An Nhung (xem CLAUDE.md) ----
+# 1 chi nhánh "Tô Hiệu" = kho tổng = Kho 21 + Kho 31.
+# Public API trả: "Tô Hiệu" = số của Kho 21; "Kho 21 Tô Hiệu" = luôn 0; "Kho kế hoạch (gửi công ty)" = Kho 31.
+def ten_kho(branch_name: str) -> str:
+    n = bo_dau(branch_name)
+    if "ke hoach" in n or "31" in n:
+        return "Kho 31"
+    return "Kho 21"
+
+
+# Lô ghi "gửi", "công ty nợ", "đăng ký gửi công ty" = hàng còn ở công ty, chưa về Kho 31.
+LO_GUI_CONG_TY = re.compile(r"\bgui\b|cong ty no|\bcty no\b|dang ky gui")
+CAN_DATE_NGAY = 183  # cận date = còn hạn dưới 6 tháng
+SO_SP_HIEN = 10
+
+
+def la_lo_gui_cong_ty(ten_lo: str) -> bool:
+    return bool(LO_GUI_CONG_TY.search(bo_dau(ten_lo)))
+
+
+def doc_ngay(s):
+    if not s:
+        return None
+    try:
+        return datetime.fromisoformat(str(s)[:19]).date()
+    except ValueError:
+        return None
+
+
+def phan_tich_ton(item: dict) -> dict:
+    """Gom tồn theo Kho 21 / Kho 31, tách lô gửi công ty, tìm lô cận date."""
+    kho = {"Kho 21": {"ton": 0.0, "dat": 0.0}, "Kho 31": {"ton": 0.0, "dat": 0.0}}
+    ten_theo_id = {}
+    for k in item.get("inventories") or []:
+        tk = ten_kho(k.get("branchName") or "")
+        ten_theo_id[k.get("branchId")] = tk
+        kho[tk]["ton"] += k.get("onHand") or 0
+        kho[tk]["dat"] += k.get("reserved") or 0
+
+    hom_nay = date.today()
+    lo_gui, lo_that, can_date = [], [], []
+    lo_list = item.get("productBatchExpires") or item.get("batchExpires") or []
+    for lo in lo_list:
+        ton = lo.get("onHand") or 0
+        if ton <= 0:
+            continue
+        ten = lo.get("batchName") or lo.get("fullNameVirgule") or ""
+        hsd = doc_ngay(lo.get("expireDate"))
+        thong_tin = {"ten": ten, "ton": ton, "hsd": hsd, "kho": ten_theo_id.get(lo.get("branchId"), "")}
+        if la_lo_gui_cong_ty(ten):
+            lo_gui.append(thong_tin)
+            continue
+        lo_that.append(thong_tin)
+        if hsd and (hsd - hom_nay).days < CAN_DATE_NGAY:
+            can_date.append(thong_tin)
+
+    gui_cty = sum(l["ton"] for l in lo_gui)
+    tong = kho["Kho 21"]["ton"] + kho["Kho 31"]["ton"]
+    return {
+        "kho": kho,
+        "tong": tong,
+        "gui_cty": gui_cty,
+        "ban_duoc": tong - gui_cty,
+        "lo_gui": lo_gui,
+        "lo_that": sorted(lo_that, key=lambda l: l["hsd"] or date.max),
+        "can_date": sorted(can_date, key=lambda l: l["hsd"] or date.max),
+        "co_lo": bool(lo_list),
+    }
+
+
+def ngay_vn(d) -> str:
+    return d.strftime("%d/%m/%Y") if d else "?"
+
+
+def mo_ta_can_date(t: dict, dvt: str) -> str:
+    hom_nay = date.today()
+    phan = []
+    for l in t["can_date"]:
+        con = (l["hsd"] - hom_nay).days
+        trang_thai = "ĐÃ HẾT HẠN" if con < 0 else f"còn {con} ngày"
+        phan.append(f"lô {l['ten']} ({l['kho']}): {so(l['ton'])} {dvt}, HSD {ngay_vn(l['hsd'])} – {trang_thai}")
+    return "⚠️ Cận date – nên đẩy: " + "; ".join(phan)
+
+
+def dinh_dang_san_pham(item: dict, tach_kho: bool = False, t: dict | None = None) -> str:
+    t = t or phan_tich_ton(item)
     ten = item.get("fullName") or item.get("name")
     ma = item.get("code")
     gia = item.get("basePrice") or 0
     dvt = item.get("unit") or ""
-    kho = item.get("inventories") or []
-    tong = sum((k.get("onHand") or 0) for k in kho)
-    dong = f"• [{ma}] {ten} | Tồn tổng: {so(tong)} {dvt}".rstrip() + f" | Giá: {gia:,.0f} VNĐ"
+    dong = f"• [{ma}] {ten} | Tồn bán được: {so(t['ban_duoc'])} {dvt}".rstrip() + f" | Giá: {gia:,.0f} VNĐ"
+    if t["gui_cty"] and not tach_kho:
+        dong += f"\n    Gửi công ty (chưa về kho): {so(t['gui_cty'])} {dvt}".rstrip()
     if tach_kho:
-        for k in kho:
-            ten_kho = k.get("branchName") or f"Chi nhánh {k.get('branchId')}"
-            dat = k.get("reserved") or 0
-            dong += f"\n    - {ten_kho}: tồn {so(k.get('onHand'))}"
-            if dat:
-                dong += f", khách đặt {so(dat)}, còn bán được {so((k.get('onHand') or 0) - dat)}"
-        if not kho:
-            dong += "\n    - (KiotViet không trả số tồn theo kho)"
+        dong += f"\n    Tồn tổng (Tô Hiệu): {so(t['tong'])}"
+        for tk in ("Kho 21", "Kho 31"):
+            k = t["kho"][tk]
+            s = f"\n    - {tk}: tồn {so(k['ton'])}"
+            if tk == "Kho 31" and t["gui_cty"]:
+                s += f" (có thật {so(k['ton'] - t['gui_cty'])}, gửi công ty {so(t['gui_cty'])})"
+            if k["dat"]:
+                s += f", khách đặt {so(k['dat'])}"
+            dong += s
+        for l in t["lo_gui"]:
+            dong += f"\n      · Lô gửi công ty: {l['ten']} – {so(l['ton'])}"
+        if t["lo_that"]:
+            dong += "\n    Lô: " + "; ".join(
+                f"{l['ten']} ({l['kho']}) {so(l['ton'])}, HSD {ngay_vn(l['hsd'])}" for l in t["lo_that"][:6])
+    if t["can_date"]:
+        dong += "\n    " + mo_ta_can_date(t, dvt)
     return dong
+
+
+def tim_san_pham(tu_khoa: str, so_luong: int = 50) -> list[dict]:
+    params = {"name": tu_khoa, "includeInventory": "true", "includeBatchExpires": "true", "pageSize": so_luong}
+    data = (goi_api("/products", params) or {}).get("data") or []
+    if not data:
+        # không khớp tên thì thử tìm đúng theo mã hàng
+        sp = goi_api(f"/products/code/{quote(tu_khoa, safe='')}")
+        if sp and sp.get("id"):
+            sp = goi_api(f"/products/{sp['id']}", {"includeInventory": "true", "includeBatchExpires": "true"}) or sp
+            data = [sp]
+    return data
+
+
+def xep_hang(ds: list[dict]) -> list[tuple[dict, dict]]:
+    """Hàng tồn bán được nhiều nhất lên đầu; hàng hết tồn xuống cuối."""
+    cap = [(sp, phan_tich_ton(sp)) for sp in ds]
+    return sorted(cap, key=lambda c: -c[1]["ban_duoc"])
 
 
 @mcp.tool()
 def tra_cuu_ton_kho(ten_hoac_ma_san_pham: str, tach_kho: bool = False) -> str:
-    """Tra cứu tồn kho và giá bán sản phẩm trên KiotViet theo tên hoặc mã sản phẩm.
+    """Tra cứu tồn kho, giá bán, lô và hạn dùng sản phẩm trên KiotViet theo tên hoặc mã sản phẩm.
+    Kết quả xếp hàng TỒN NHIỀU NHẤT lên đầu, đánh dấu ⚠️ hàng CẬN DATE (còn hạn dưới 6 tháng) để ưu tiên đẩy.
+
+    Kho An Nhung: 1 chi nhánh "Tô Hiệu" = kho tổng = Kho 21 (hàng sẵn ở cửa hàng) + Kho 31 (Kho kế hoạch).
+    Lô ghi "gửi"/"công ty nợ"/"đăng ký gửi công ty" ở Kho 31 là hàng còn nằm ở công ty: không tính vào
+    "Tồn bán được", báo riêng dòng "Gửi công ty".
 
     tach_kho:
-    - False (mặc định): chỉ báo TỔNG TỒN tất cả kho. Dùng khi hỏi để BÁN HÀNG, báo giá, tư vấn khách
-      ("còn hàng không", "giá bao nhiêu").
-    - True: báo tồn TỪNG KHO/CHI NHÁNH (kho 21, kho 31...), kèm số khách đã đặt. Dùng khi câu hỏi liên quan
-      tới KHO, CHUYỂN KHO, ĐẶT HÀNG NHÀ CUNG CẤP (NCC), ĐẶT HÀNG CỦA KHÁCH / LÊN ĐƠN, NHẬP HÀNG.
+    - False (mặc định): báo TỒN BÁN ĐƯỢC (tổng). Dùng khi hỏi để BÁN HÀNG, báo giá, tư vấn khách.
+    - True: tách KHO 21 / KHO 31, số khách đặt, lô gửi công ty, danh sách lô + hạn dùng. Dùng khi hỏi về
+      KHO, CHUYỂN KHO, ĐẶT HÀNG NHÀ CUNG CẤP (NCC), ĐẶT HÀNG CỦA KHÁCH / LÊN ĐƠN, NHẬP HÀNG.
     """
     tu_khoa = (ten_hoac_ma_san_pham or "").strip()
     if not tu_khoa:
         return "Vui lòng nhập tên hoặc mã sản phẩm."
     try:
-        data = (goi_api("/products", {"name": tu_khoa, "includeInventory": "true", "pageSize": 5}) or {}).get("data") or []
-        if not data:
-            # không khớp tên thì thử tìm đúng theo mã hàng
-            sp = goi_api(f"/products/code/{quote(tu_khoa, safe='')}")
-            if sp:
-                if not sp.get("inventories") and sp.get("id"):
-                    sp = goi_api(f"/products/{sp['id']}", {"includeInventory": "true"}) or sp
-                data = [sp]
-        if not data:
+        ds = tim_san_pham(tu_khoa)
+        if not ds:
             return f"Không tìm thấy sản phẩm '{tu_khoa}'."
-        return "\n".join(dinh_dang_san_pham(item, tach_kho) for item in data)
+        xep = xep_hang(ds)
+        dong = [dinh_dang_san_pham(sp, tach_kho, t) for sp, t in xep[:SO_SP_HIEN]]
+        if len(xep) > SO_SP_HIEN:
+            dong.append(f"(Còn {len(xep) - SO_SP_HIEN} sản phẩm khác khớp '{tu_khoa}', gõ tên cụ thể hơn để xem.)")
+        return "\n".join(dong)
     except LoiKiotViet as e:
         return f"Lỗi: {e}"
     except Exception as e:
         return f"Lỗi xử lý: {e}"
+
+
+def tim_khach(tu_khoa: str) -> list[dict]:
+    chi_so = re.sub(r"[\s.\-+]", "", tu_khoa)
+    if chi_so.isdigit() and len(chi_so) >= 6:
+        cach_tim = [{"contactNumber": chi_so}]
+    else:
+        cach_tim = [{"name": tu_khoa}, {"code": tu_khoa}]
+    for tham_so in cach_tim:
+        data = (goi_api("/customers", {**tham_so, "pageSize": 5}) or {}).get("data") or []
+        if data:
+            return data
+    return []
 
 
 @mcp.tool()
@@ -160,17 +293,8 @@ def kiem_tra_cong_no_khach_hang(ten_hoac_sdt: str) -> str:
     tu_khoa = (ten_hoac_sdt or "").strip()
     if not tu_khoa:
         return "Vui lòng nhập tên, số điện thoại hoặc mã khách hàng."
-    chi_so = re.sub(r"[\s.\-+]", "", tu_khoa)
-    if chi_so.isdigit() and len(chi_so) >= 6:
-        cach_tim = [{"contactNumber": chi_so}]
-    else:
-        cach_tim = [{"name": tu_khoa}, {"code": tu_khoa}]
     try:
-        data = []
-        for tham_so in cach_tim:
-            data = (goi_api("/customers", {**tham_so, "pageSize": 5}) or {}).get("data") or []
-            if data:
-                break
+        data = tim_khach(tu_khoa)
         if not data:
             return f"Không tìm thấy khách hàng '{tu_khoa}'."
         ket_qua = []
@@ -185,6 +309,151 @@ def kiem_tra_cong_no_khach_hang(ten_hoac_sdt: str) -> str:
         return f"Lỗi: {e}"
     except Exception as e:
         return f"Lỗi xử lý: {e}"
+
+
+# ---- Gợi ý hàng theo phân khúc giá của khách ----
+_sp_cache: dict = {}
+
+
+def lay_sp_theo_ma(ma: str):
+    if ma not in _sp_cache:
+        _sp_cache[ma] = goi_api(f"/products/code/{quote(ma, safe='')}")
+    return _sp_cache[ma]
+
+
+def lich_su_mua(khach: dict, so_thang: int) -> dict:
+    """{mã hàng: {ten, so_luong, so_lan}} từ hóa đơn (bỏ hóa đơn huỷ) trong so_thang tháng gần đây."""
+    tu_ngay = (date.today() - timedelta(days=30 * so_thang)).isoformat()
+    params = {"customerIds": khach.get("id"), "customerCode": khach.get("code"), "fromPurchaseDate": tu_ngay,
+              "orderBy": "purchaseDate", "orderDirection": "Desc", "pageSize": 100}
+    mua = {}
+    for trang in range(5):  # tối đa 500 hóa đơn
+        data = (goi_api("/invoices", {**params, "currentItem": trang * 100}) or {}).get("data") or []
+        for hd in data:
+            # lọc lại cho chắc (phòng khi API bỏ qua tham số lọc khách)
+            if hd.get("customerId") != khach.get("id") and hd.get("customerCode") != khach.get("code"):
+                continue
+            if hd.get("status") == 2:  # 2 = đã huỷ
+                continue
+            for ct in hd.get("invoiceDetails") or []:
+                ma = ct.get("productCode")
+                if not ma:
+                    continue
+                m = mua.setdefault(ma, {"ten": ct.get("productName"), "so_luong": 0, "so_lan": 0})
+                m["so_luong"] += ct.get("quantity") or 0
+                m["so_lan"] += 1
+        if len(data) < 100:
+            break
+    return mua
+
+
+def trung_vi(xs: list[float]) -> float | None:
+    xs = sorted(x for x in xs if x)
+    if not xs:
+        return None
+    n = len(xs)
+    return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+@mcp.tool()
+def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12) -> str:
+    """Gợi ý hàng để tư vấn/chào bán cho MỘT KHÁCH cụ thể, theo PHÂN KHÚC GIÁ khách hay mua.
+
+    khach_hang: tên, số điện thoại hoặc mã khách trên KiotViet.
+    nhu_cau: tên/loại hàng khách đang cần (vd. "amox", "sát trùng", "men tiêu hoá"). Để trống thì gợi ý
+             theo các nhóm hàng khách đã mua.
+    so_thang: xem lịch sử mua trong bao nhiêu tháng gần đây (mặc định 12).
+
+    Cách xếp: (1) hàng VỪA PHÂN KHÚC GIÁ của khách (giá bán ~0,65–1,4 lần mức giá khách hay mua cùng nhóm),
+    (2) trong đó hàng TỒN BÁN ĐƯỢC NHIỀU NHẤT lên đầu; hàng ⚠️ CẬN DATE (còn hạn dưới 6 tháng) được nêu riêng
+    để ưu tiên đẩy. Bỏ hàng hết tồn.
+    """
+    tu_khoa = (khach_hang or "").strip()
+    if not tu_khoa:
+        return "Vui lòng nhập tên, số điện thoại hoặc mã khách hàng."
+    try:
+        ds_khach = tim_khach(tu_khoa)
+        if not ds_khach:
+            return f"Không tìm thấy khách hàng '{tu_khoa}'."
+        khach = ds_khach[0]
+        dau = [f"Khách: [{khach.get('code')}] {khach.get('name')} | Công nợ: {(khach.get('debt') or 0):,.0f} VNĐ"]
+        if len(ds_khach) > 1:
+            dau.append("(Có thêm khách trùng tên: " + ", ".join(
+                f"[{c.get('code')}] {c.get('name')}" for c in ds_khach[1:]) + " – gõ SĐT/mã để chọn đúng.)")
+
+        mua = lich_su_mua(khach, so_thang)
+        # giá + nhóm hàng của các mặt hàng khách đã mua (tối đa 40 mặt hàng mua nhiều nhất)
+        hay_mua = sorted(mua.items(), key=lambda kv: -kv[1]["so_lan"])[:40]
+        gia_theo_nhom: dict = {}
+        nhom_hay_mua: dict = {}
+        for ma, m in hay_mua:
+            sp = lay_sp_theo_ma(ma)
+            if not sp:
+                continue
+            nhom = sp.get("categoryName") or "Khác"
+            gia_theo_nhom.setdefault(nhom, []).append(sp.get("basePrice") or 0)
+            nhom_hay_mua.setdefault(nhom, {"id": sp.get("categoryId"), "so_lan": 0})
+            nhom_hay_mua[nhom]["so_lan"] += m["so_lan"]
+        muc_gia = {nhom: trung_vi(g) for nhom, g in gia_theo_nhom.items()}
+        tat_ca_gia = trung_vi([g for gs in gia_theo_nhom.values() for g in gs])
+
+        if mua:
+            top = ", ".join(f"{m['ten']} ({m['so_lan']} lần)" for _, m in hay_mua[:5])
+            dau.append(f"Lịch sử {so_thang} tháng: {len(mua)} mặt hàng. Hay mua: {top}")
+        else:
+            dau.append(f"Chưa có hóa đơn trong {so_thang} tháng gần đây → không xác định được phân khúc giá, "
+                       "gợi ý theo tồn kho.")
+
+        # danh sách hàng ứng viên
+        if nhu_cau.strip():
+            ung_vien = tim_san_pham(nhu_cau.strip(), 100)
+        else:
+            ung_vien = []
+            for nhom, info in sorted(nhom_hay_mua.items(), key=lambda kv: -kv[1]["so_lan"])[:3]:
+                if info["id"]:
+                    ung_vien += (goi_api("/products", {"categoryId": info["id"], "includeInventory": "true",
+                                                       "includeBatchExpires": "true", "pageSize": 100}) or {}
+                                 ).get("data") or []
+            if not ung_vien:
+                return "\n".join(dau + ["Hãy cho biết khách đang cần loại hàng gì (nhu_cau) để em gợi ý."])
+
+        ung_vien = list({sp.get("code"): sp for sp in ung_vien}.values())  # bỏ trùng
+        ket_qua = []
+        for sp, t in xep_hang(ung_vien):
+            if t["ban_duoc"] <= 0:
+                continue
+            nhom = sp.get("categoryName") or "Khác"
+            moc = muc_gia.get(nhom) or tat_ca_gia
+            gia = sp.get("basePrice") or 0
+            vua_gia = bool(moc) and 0.65 * moc <= gia <= 1.4 * moc
+            ket_qua.append((sp, t, vua_gia, moc, sp.get("code") in mua))
+        if not ket_qua:
+            return "\n".join(dau + [f"Không có hàng còn tồn khớp '{nhu_cau}'."])
+
+        ket_qua.sort(key=lambda r: (not r[2], -r[1]["ban_duoc"]))
+        dong = dau + [""]
+        vua = [r for r in ket_qua if r[2]]
+        if vua:
+            dong.append(f"VỪA PHÂN KHÚC GIÁ (mức giá khách hay mua cùng nhóm ≈ {vua[0][3]:,.0f} VNĐ):")
+        for i, (sp, t, vua_gia, moc, da_mua) in enumerate(ket_qua[:SO_SP_HIEN]):
+            if i == len(vua) and vua and i < SO_SP_HIEN:
+                dong.append("NGOÀI PHÂN KHÚC GIÁ (tham khảo):")
+            khoi = dinh_dang_san_pham(sp, False, t)
+            if da_mua:
+                dau_dong, _, phan_sau = khoi.partition("\n")
+                khoi = dau_dong + " [khách đã từng mua]" + ("\n" + phan_sau if phan_sau else "")
+            dong.append(khoi)
+        day = [r for r in ket_qua if r[1]["can_date"]]
+        if day:
+            dong.append("")
+            dong.append("⚠️ ƯU TIÊN ĐẨY HÀNG CẬN DATE: " + "; ".join(
+                f"[{r[0].get('code')}] {r[0].get('fullName') or r[0].get('name')} – HSD {ngay_vn(r[1]['can_date'][0]['hsd'])}" for r in day[:5]))
+        return "\n".join(dong)
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
+    except Exception as e:
+        return f"Lỗi xử lý: {e}"
+
 
 # 2. Tạo ứng dụng FastAPI chính
 app = FastAPI(title="KiotViet MCP Server")

@@ -34,8 +34,11 @@ MCP (Model Context Protocol) là chuẩn để trợ lý AI gọi được công
 
 | Công cụ | Hỏi trợ lý kiểu | Trả về |
 |---|---|---|
-| `tra_cuu_ton_kho(ten_hoac_ma_san_pham, tach_kho)` | Bán hàng: "Nano Bạc còn không, giá bao nhiêu?" → **tồn tổng**. Kho / đặt hàng NCC / lên đơn khách / nhập hàng: "Kho 21 còn bao nhiêu Nano Bạc?" → **tồn từng kho** + số khách đã đặt | Tối đa 5 sản phẩm: mã, tên, tồn, giá bán |
+| `tra_cuu_ton_kho(ten_hoac_ma_san_pham, tach_kho)` | Bán hàng: "Amox AC còn không?" → **tồn bán được** (đã trừ lô gửi công ty). Kho / đặt hàng NCC / lên đơn khách / nhập hàng: "Kho 31 còn bao nhiêu Amox AC?" → **Kho 21 / Kho 31**, khách đặt, lô + hạn dùng | Tối đa 10 sản phẩm, **tồn nhiều nhất lên đầu**, ⚠️ đánh dấu hàng **cận date** (< 6 tháng) |
 | `kiem_tra_cong_no_khach_hang(ten_hoac_sdt)` | "Đại lý Hùng còn nợ bao nhiêu?" | Tối đa 5 khách: mã, tên, SĐT, công nợ |
+| `goi_y_hang_cho_khach(khach_hang, nhu_cau, so_thang)` | "Gợi ý thuốc amox cho đại lý Hùng" | Hàng **vừa phân khúc giá** khách hay mua (theo hóa đơn 12 tháng), tồn nhiều lên đầu, hàng cận date cần đẩy |
+
+Quy tắc kho, lô "gửi công ty", cận date: xem [`CLAUDE.md`](CLAUDE.md).
 
 Đường dẫn của server:
 
