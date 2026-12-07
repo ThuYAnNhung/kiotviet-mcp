@@ -12,7 +12,7 @@ const tabs={
  KV_TonTheoKho:mk(['Mã hàng','Tồn kho 21','Tồn kho 31'],[['A1',2,48],['B1',0,400]]),
  KV_LoHan:mk(['Mã hàng','Tên hàng','Số lô','Hạn dùng','Tồn theo lô','Còn (ngày)'],
   [['A1','Amox AC (chai)','L2301',d(40),20,40],['A1','Amox AC (chai)','Đăng ký gửi công ty',d(300),30,300],
-   ['B1','Vitamin B (gói)','công ty nợ',d(50),300,50],['B1','Vitamin B (gói)','GUIX99',d(120),100,120]]),
+   ['B1','Vitamin B (gói)','công ty nợ',d(50),300,50],['B1','Vitamin B (gói)','GUIX99',d(120),100,120],['B2','Vitamin B (thùng 100 gói)','GUIX99',d(120),1,120],['B2','Vitamin B (thùng 100 gói)','công ty nợ',d(50),3,50]]),
  KV_HoaDon:mk(['Mã hóa đơn','Ngày bán','Mã KH','Tên khách','Mã hàng','Tên hàng','Số lượng','Đơn giá','Thành tiền dòng','Tổng hóa đơn','Khách đã trả','Trạng thái'],
   Array.from({length:20},(_,i)=>['HD'+i,d(-1-i),'KH1','Đại lý X','A1','Amox AC (chai)',3,125000,375000,375000+i,0,'Hoàn thành']).concat(
   Array.from({length:20},(_,i)=>['HDB'+i,d(-1-i),'KH2','Đại lý Y','B1','Vitamin B (gói)',10,10400,104000,104000,0,'Hoàn thành']))),
