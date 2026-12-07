@@ -9,9 +9,30 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 # 1. Khởi tạo MCP Server
-mcp = FastMCP("KiotViet-MCP", sse_path="/mcp", message_path="/messages")
+# Chống DNS rebinding: chỉ nhận request gửi tới đúng địa chỉ của server.
+# Render tự đặt RENDER_EXTERNAL_HOSTNAME (vd. kiotviet-mcp.onrender.com); thêm địa chỉ khác (tên miền riêng)
+# bằng biến MCP_ALLOWED_HOSTS, cách nhau dấu phẩy. Thiếu bước này thì /mcp trả lỗi 421 khi chạy trên mạng.
+def _ds_env(ten: str) -> list[str]:
+    return [x.strip() for x in os.getenv(ten, "").split(",") if x.strip()]
+
+
+ALLOWED_HOSTS = ["127.0.0.1:*", "localhost:*", "[::1]:*", "kiotviet-mcp.onrender.com"]
+ALLOWED_HOSTS += _ds_env("RENDER_EXTERNAL_HOSTNAME") + _ds_env("MCP_ALLOWED_HOSTS")
+ALLOWED_ORIGINS = ["https://claude.ai", "https://gemini.google.com"] + _ds_env("MCP_ALLOWED_ORIGINS")
+
+mcp = FastMCP(
+    "KiotViet-MCP",
+    sse_path="/mcp",
+    message_path="/messages",
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=ALLOWED_HOSTS,
+        allowed_origins=ALLOWED_ORIGINS,
+    ),
+)
 
 CLIENT_ID = os.getenv("KIOTVIET_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("KIOTVIET_CLIENT_SECRET", "")
