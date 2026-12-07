@@ -140,7 +140,8 @@ def ten_kho(branch_name: str) -> str:
 
 # Lô ghi "gửi", "công ty nợ", "đăng ký gửi công ty" = hàng còn ở công ty, chưa về Kho 31.
 LO_GUI_CONG_TY = re.compile(r"\bgui\b|cong ty no|\bcty no\b|dang ky gui")
-CAN_DATE_NGAY = 183  # cận date = còn hạn dưới 6 tháng
+CAN_DATE_NGAY = 183  # cận date = còn hạn dưới 6 tháng: báo để biết
+DAY_DEAL_NGAY = 90   # còn hạn dưới 90 ngày (hoặc đã hết hạn): đẩy deal
 SO_SP_HIEN = 10
 
 
@@ -207,9 +208,14 @@ def mo_ta_can_date(t: dict, dvt: str) -> str:
     phan = []
     for l in t["can_date"]:
         con = (l["hsd"] - hom_nay).days
-        trang_thai = "ĐÃ HẾT HẠN" if con < 0 else f"còn {con} ngày"
+        if con < 0:
+            trang_thai = "ĐÃ HẾT HẠN"
+        elif con < DAY_DEAL_NGAY:
+            trang_thai = f"còn {con} ngày 🔥 ĐẨY DEAL"
+        else:
+            trang_thai = f"còn {con} ngày"
         phan.append(f"lô {l['ten']} ({l['kho']}): {so(l['ton'])} {dvt}, HSD {ngay_vn(l['hsd'])} – {trang_thai}")
-    return "⚠️ Cận date – nên đẩy: " + "; ".join(phan)
+    return "⚠️ Cận date (dưới 6 tháng): " + "; ".join(phan)
 
 
 def dinh_dang_san_pham(item: dict, tach_kho: bool = False, t: dict | None = None) -> str:
@@ -483,11 +489,20 @@ def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12)
                 dau_dong, _, phan_sau = khoi.partition("\n")
                 khoi = dau_dong + " [khách đã từng mua]" + ("\n" + phan_sau if phan_sau else "")
             dong.append(khoi)
-        day = [r for r in ket_qua if r[1]["can_date"]]
-        if day:
+        hom_nay = date.today()
+        deal, biet = [], []
+        for sp, t, *_ in ket_qua:
+            if not t["can_date"]:
+                continue
+            hsd = t["can_date"][0]["hsd"]
+            mo_ta = f"[{sp.get('code')}] {sp.get('fullName') or sp.get('name')} – HSD {ngay_vn(hsd)}"
+            (deal if (hsd - hom_nay).days < DAY_DEAL_NGAY else biet).append(mo_ta)
+        if deal:
             dong.append("")
-            dong.append("⚠️ ƯU TIÊN ĐẨY HÀNG CẬN DATE: " + "; ".join(
-                f"[{r[0].get('code')}] {r[0].get('fullName') or r[0].get('name')} – HSD {ngay_vn(r[1]['can_date'][0]['hsd'])}" for r in day[:5]))
+            dong.append("🔥 ĐẨY DEAL (lô còn hạn dưới 90 ngày): " + "; ".join(deal[:5]))
+        if biet:
+            dong.append("")
+            dong.append("⚠️ Cận date dưới 6 tháng (để biết, chưa cần deal): " + "; ".join(biet[:5]))
         return "\n".join(dong)
     except LoiKiotViet as e:
         return f"Lỗi: {e}"

@@ -27,7 +27,9 @@ Claude đọc file này mỗi khi mở repo `kiotviet-mcp`. Áp dụng cho code,
 ## Ưu tiên khi tư vấn / gợi ý hàng
 
 1. Hàng **tồn nhiều nhất** lên đầu.
-2. Hàng **cận date** (lô còn hạn **dưới 6 tháng**) được ưu tiên đẩy, ghi rõ hạn dùng.
+2. Hàng **cận date**, ghi rõ hạn dùng (anh An chốt 07/12/2026, áp dụng cho mọi skill):
+   - Lô còn hạn **dưới 6 tháng** → báo **để biết**.
+   - Lô còn hạn **dưới 90 ngày** (hoặc đã hết hạn) → **đẩy deal** 🔥.
 3. Hàng **vừa phân khúc giá của khách**: xác định theo **lịch sử mua** (hóa đơn cũ của khách trên KiotViet).
 
 ## Bảo mật và an toàn dữ liệu
