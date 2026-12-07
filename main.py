@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 from mcp.server.transport_security import TransportSecuritySettings
 
 # 1. Khởi tạo MCP Server
@@ -113,7 +114,10 @@ def cong_cu(fn):
     async def chay(*args, **kwargs):
         return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs))
 
-    mcp.add_tool(chay, name=fn.__name__, description=fn.__doc__)
+    # Mọi công cụ chỉ ĐỌC KiotViet: gắn nhãn để Gemini/Claude không xếp vào nhóm "Ghi / xoá".
+    mcp.add_tool(chay, name=fn.__name__, description=fn.__doc__,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=True))
     return fn
 
 
