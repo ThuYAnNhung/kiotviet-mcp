@@ -38,6 +38,7 @@ TIÊU ĐỀ là lệnh (có dấu hay không dấu đều được), nội dung 
   chiphi                     — chi phí Claude và tỷ lệ nháp anh sửa, 7 ngày qua
   model [opus|sonnet]        — xem hoặc đổi model AI
   huongdan                   — xem lại thư này
+  thuduyet                   — em gửi 1 nháp THỬ để anh tập trả lời OK / SỬA / BỎ (không gửi khách nào)
 
 DUYỆT NHÁP: thư có tiêu đề "[An Nhung DUYỆT #mã]". Anh bấm Trả lời và gõ:
   OK                    → gửi/đăng
@@ -48,7 +49,7 @@ Em đọc hộp thư mỗi 1 phút. Thư của em có nhãn AnNhung-Agent."""
 
 LENH_EMAIL = {
     "ton": "/ton", "bacsi": "/bacsi", "khach": "/khach", "dangbai": "/dangbai", "chiphi": "/chiphi",
-    "model": "/model", "huongdan": "/help", "help": "/help", "trogiup": "/help",
+    "model": "/model", "thuduyet": "/thuduyet", "huongdan": "/help", "help": "/help", "trogiup": "/help",
 }
 
 
@@ -111,9 +112,22 @@ def _chay_lenh(lenh: str, tham_so: str, kenh: str) -> bool:
         _lenh_model(tham_so)
     elif lenh == "/chiphi":
         bao_anh.gui(bao_cao_chi_phi())
+    elif lenh == "/thuduyet":
+        tao_nhap_thu(tham_so)
     else:
         return False
     return True
+
+
+NHAP_THU_MAU = "Dạ em chào anh, Enrofloxacin 10% chai 100ml còn hàng ạ. Anh lấy mấy chai để em gửi luôn ạ?"
+
+
+def tao_nhap_thu(noi_dung: str = "") -> str:
+    """Nháp THỬ để anh tập duyệt qua thư: OK chỉ báo đã duyệt, không gửi cho khách nào."""
+    noi_dung = noi_dung.strip() or NHAP_THU_MAU
+    bn_id = storage.tao_ban_nhap("thu_duyet", "thu", "anh", noi_dung)
+    bao_anh.gui_ban_nhap("🧪 NHÁP THỬ (không gửi khách nào) — anh tập trả lời OK / SỬA / BỎ:", noi_dung, bn_id)
+    return bn_id
 
 
 # ---------- Thư Gmail của anh ----------
@@ -290,5 +304,8 @@ def gui_ban_nhap(bn: dict) -> str:
         if bn["du_lieu"].get("ma_sp"):
             storage.danh_dau_da_dang(bn["du_lieu"]["ma_sp"])
         return f"Đã đăng bài lên Facebook (id: {kq.get('post_id') or kq.get('id')})."
+
+    if bn["loai"] == "thu_duyet":
+        return "Đã duyệt nháp THỬ. Không gửi cho ai — đường duyệt qua thư chạy đúng."
 
     raise RuntimeError(f"Loại nháp không rõ: {bn['loai']}")

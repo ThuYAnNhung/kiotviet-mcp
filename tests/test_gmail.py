@@ -209,3 +209,25 @@ def test_bao_cao_lich_trinh_tu_dong_khong_tra_loi_chua_hieu(email_moi_truong):
     dieu_khien.xu_ly_thu(_thu("[An Nhung] Tin khách 07h50 – 1 việc", "TÓM TẮT: ..."))
     dieu_khien.xu_ly_thu(_thu("Re: [An Nhung] Tin khách 07h50 – 1 việc", "Công ty ngưng sản xuất"))
     assert email_moi_truong == []
+
+
+def test_nhap_thu_duyet_ok_sua_bo_khong_gui_khach(email_moi_truong):
+    with patch.object(dieu_khien.facebook, "gui_messenger") as fb, patch.object(dieu_khien.zalo, "gui_tin") as zl:
+        dieu_khien.xu_ly_thu(_thu("thuduyet"))
+        chu_de = email_moi_truong[-1]["chu_de"]
+        bn_id = gmail.MA_DUYET.search(chu_de).group(1)
+        assert "NHÁP THỬ" in email_moi_truong[-1]["noi_dung"]
+
+        dieu_khien.xu_ly_thu(_thu("Re: " + chu_de, "SỬA: Dạ còn 5 chai ạ"))
+        assert storage.lay_ban_nhap(bn_id)["noi_dung"] == "Dạ còn 5 chai ạ"
+        dieu_khien.xu_ly_thu(_thu("Re: " + chu_de, "OK"))
+        assert storage.lay_ban_nhap(bn_id)["trang_thai"] == "da_gui"
+        assert "Không gửi cho ai" in email_moi_truong[-1]["noi_dung"]
+
+        dieu_khien.xu_ly_thu(_thu("thuduyet"))
+        chu_de2 = email_moi_truong[-1]["chu_de"]
+        bn2 = gmail.MA_DUYET.search(chu_de2).group(1)
+        dieu_khien.xu_ly_thu(_thu("Re: " + chu_de2, "BỎ"))
+        assert storage.lay_ban_nhap(bn2)["trang_thai"] == "da_bo"
+    fb.assert_not_called()
+    zl.assert_not_called()
