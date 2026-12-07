@@ -5,13 +5,22 @@ import time
 from urllib.parse import quote
 
 import requests
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 # 1. Khởi tạo MCP Server
-mcp = FastMCP("KiotViet-MCP", sse_path="/mcp", message_path="/messages")
+# Server chạy công khai trên Render (https://kiotviet-mcp.onrender.com), không phải trên máy cá nhân.
+# FastMCP mặc định chỉ nhận Host "localhost" → trên Render cổng /mcp trả "Invalid Host header" (421)
+# và trợ lý AI không kết nối được. Tắt kiểm tra này (nó chỉ dùng để bảo vệ server chạy trên máy cá nhân).
+mcp = FastMCP(
+    "KiotViet-MCP",
+    sse_path="/mcp",
+    message_path="/messages/",  # phải có "/" cuối, thiếu thì mọi lệnh gửi lên bị chuyển hướng 307 và hỏng
+    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+)
 
 CLIENT_ID = os.getenv("KIOTVIET_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("KIOTVIET_CLIENT_SECRET", "")
@@ -187,21 +196,28 @@ async def oauth_dummy():
     return JSONResponse(content={"status": "ok"}, status_code=200)
 
 # 4. Xử lý phản hồi 200 OK cho tất cả lượt kiểm tra (POST/HEAD/OPTIONS) tại /mcp
-@app.middleware("http")
-async def handle_mcp_probes(request: Request, call_next):
-    path = request.url.path.rstrip("/")
-    method = request.method
-    
-    if path in ["/mcp", "/sse"]:
-        if method in ["HEAD", "OPTIONS", "POST"]:
-            accept = request.headers.get("accept", "")
-            if "text/event-stream" not in accept:
-                return JSONResponse(
-                    content={"status": "ok", "service": "KiotViet MCP Server", "transport": "sse"},
-                    status_code=200
-                )
+# Viết dạng ASGI thuần (không dùng @app.middleware("http")): kiểu cũ bọc luồng SSE và làm log
+# báo "AssertionError: Unexpected message" mỗi khi trợ lý ngắt kết nối.
+class TraLoiKiemTraMCP:
+    def __init__(self, app):
+        self.app = app
 
-    return await call_next(request)
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            path = scope["path"].rstrip("/")
+            method = scope["method"]
+            accept = dict(scope.get("headers") or []).get(b"accept", b"").decode("latin-1")
+            if path in ("/mcp", "/sse") and method in ("HEAD", "OPTIONS", "POST") and "text/event-stream" not in accept:
+                res = JSONResponse(
+                    content={"status": "ok", "service": "KiotViet MCP Server", "transport": "sse"},
+                    status_code=200,
+                )
+                await res(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(TraLoiKiemTraMCP)
 
 # 5. Tích hợp MCP SSE
 mcp_sse_app = mcp.sse_app()

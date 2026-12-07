@@ -168,12 +168,14 @@ Xem nhật ký lỗi: Render → service → tab **Logs**.
 | 4 | Chữ tìm kiếm ghép thẳng vào URL | Gửi qua `params`, tên có dấu cách, `&`, `+` vẫn đúng |
 | 5 | Mỗi lần hỏi xin token mới | Giữ token ~24 giờ, tự xin lại khi hết hạn hoặc bị từ chối |
 | 8 | Phiên bản `mcp` không ghim | Ghim `mcp==1.30.0` (đã chạy thử) |
+| 9 | Trên Render, cổng `/mcp` trả `Invalid Host header` → trợ lý AI không kết nối được | Tắt kiểm tra Host của FastMCP (chỉ cần cho server chạy trên máy cá nhân) — 07/12/2026 |
+| 10 | `message_path="/messages"` thiếu `/` cuối → mọi lệnh gửi lên bị chuyển hướng 307, gọi công cụ hỏng | Đổi thành `/messages/` — 07/12/2026 |
+| 6 | Log hiện `AssertionError: Unexpected message` mỗi khi trợ lý ngắt kết nối | Viết lại middleware dạng ASGI thuần — 07/12/2026 |
 
 Còn lại, chưa gấp:
 
 | # | Vấn đề | Ghi chú |
 |---|---|---|
-| 6 | Log hiện `AssertionError: Unexpected message` mỗi khi trợ lý ngắt kết nối | Không ảnh hưởng kết quả; sửa khi viết lại middleware |
 | 7 | Chỉ hỗ trợ kiểu kết nối SSE | Thêm Streamable HTTP khi trợ lý nào đó bỏ SSE |
 | — | Tham số tìm kiếm (mục 3) theo tài liệu KiotViet, chưa thử với tài khoản thật | Sau khi deploy, hỏi thử vài sản phẩm/khách để xác nhận |
 
@@ -188,11 +190,11 @@ Chi tiết từng mẫu xem [`infographic/README.md`](infographic/README.md). Ph
 Cần Python 3.10+ và **ffmpeg** (cho video).
 
 ```bash
-pip install pillow numpy playwright opencv-python-headless qrcode scipy soundfile sherpa-onnx==1.13.8
+python3 -m pip install -r requirements-anh-video.txt
 ```
 
 ```bash
-playwright install chromium
+python3 -m playwright install chromium
 ```
 
 Cài ffmpeg: Ubuntu `sudo apt install ffmpeg`; macOS `brew install ffmpeg`; Windows `winget install ffmpeg`.
@@ -204,24 +206,24 @@ Ghi chú:
 
 ### 2.2. Quy trình cho một sản phẩm
 
-Ví dụ sản phẩm *VAQ Nano Bạc Đồng*. Đặt `S=infographic/scripts` cho gọn:
+Ví dụ sản phẩm *VAQ Nano Bạc Đồng*. Thư mục làm việc để **ngoài repo**, trong `~/AnNhung_xuat/` (repo gọn, và Claude dọn nhánh sau khi gộp PR không làm mất ảnh). Đứng ở thư mục repo, đặt `S` là đường dẫn đầy đủ tới script:
 
 ```bash
-S=infographic/scripts
+S="$(pwd)/infographic/scripts"
 ```
 
 **Bước 1 — Tạo thư mục làm việc** (tải font, logo, chép CSS + các mẫu HTML; mẫu đã có thì không ghi đè):
 
 ```bash
-python3 $S/chuan_bi.py lam/vaq-nano
+python3 $S/chuan_bi.py ~/AnNhung_xuat/vaq-nano
 ```
 
-**Bước 2 — Đặt ảnh sản phẩm** đã tách nền (PNG nền trong, càng to càng tốt, nên ≥ 1500 px) vào `lam/vaq-nano/sp.png`.
+**Bước 2 — Đặt ảnh sản phẩm** đã tách nền (PNG nền trong, càng to càng tốt, nên ≥ 1500 px) vào `~/AnNhung_xuat/vaq-nano/sp.png`.
 
 **Bước 3 — Lấy màu từ bao bì** và điền thẳng vào các mẫu:
 
 ```bash
-python3 $S/lay_mau_bao_bi.py lam/vaq-nano/sp.png --html lam/vaq-nano/mau_*.html
+python3 $S/lay_mau_bao_bi.py ~/AnNhung_xuat/vaq-nano/sp.png --html ~/AnNhung_xuat/vaq-nano/mau_*.html
 ```
 
 Ghi lại `MAU` và `MAU_DAM` in ra để dùng ở bước 4.
@@ -229,7 +231,7 @@ Ghi lại `MAU` và `MAU_DAM` in ra để dùng ở bước 4.
 **Bước 4 — Tạo nền chìm** (con vật + mầm bệnh, thay `--mau`, `--mau-dam` bằng số ở bước 3):
 
 ```bash
-python3 $S/tao_nen_chim.py --vat-nuoi heo,ga --mam-benh vi-khuan,virus --mau "#1E7B3A" --mau-dam "#0F4D22" --font lam/vaq-nano/fonts/NotoEmoji.ttf --out lam/vaq-nano/nen_chim.png
+python3 $S/tao_nen_chim.py --vat-nuoi heo,ga --mam-benh vi-khuan,virus --mau "#1E7B3A" --mau-dam "#0F4D22" --font ~/AnNhung_xuat/vaq-nano/fonts/NotoEmoji.ttf --out ~/AnNhung_xuat/vaq-nano/nen_chim.png
 ```
 
 **Bước 5 — Điền nội dung** vào các chỗ `{{...}}` trong từng file `mau_*.html` (bảng ở mục 2.3). `{{ANH_SAN_PHAM}}` điền `sp.png`.
@@ -237,11 +239,11 @@ python3 $S/tao_nen_chim.py --vat-nuoi heo,ga --mam-benh vi-khuan,virus --mau "#1
 **Bước 6 — Xuất 5 ảnh dọc 9:16** (mặc định 1080 x 1920; thêm `--co 4k` nếu cần 2160 x 3840):
 
 ```bash
-cd lam/vaq-nano
+cd ~/AnNhung_xuat/vaq-nano
 ```
 
 ```bash
-python3 ../../$S/xuat_anh_kiotviet.py mau_infographic.html vaq-nano_1-day-du.jpg
+python3 $S/xuat_anh_kiotviet.py mau_infographic.html vaq-nano_1-day-du.jpg
 ```
 
 Làm tương tự cho `mau_mxh_2_bia.html` → `vaq-nano_2-bia.jpg`, `mau_mxh_3_...` → `_3-...`, `mau_mxh_4_...`, `mau_mxh_5_...`.
@@ -250,21 +252,21 @@ Script tự báo nếu: còn `{{...}}` chưa điền, thiếu ảnh, chữ tràn
 **Bước 7 — Ảnh vuông cho KiotViet** (KiotViet thu mọi ảnh về cạnh dài 600 px, ảnh dọc sẽ nát chữ):
 
 ```bash
-python3 ../../$S/xuat_anh_vuong.py mau_kiotviet_vuong.html vaq-nano_kiotviet --co 600 800 1080
+python3 $S/xuat_anh_vuong.py mau_kiotviet_vuong.html vaq-nano_kiotviet --co 600 800 1080
 ```
 
 **Bước 8 — Video 30 giây** có giọng đọc + phụ đề: viết `kich_ban.json` (mẫu đầy đủ ở đầu file `tao_video_30s.py`), rồi:
 
 ```bash
-python3 ../../$S/tao_video_30s.py kich_ban.json --out vaq-nano_6-video.mp4
+python3 $S/tao_video_30s.py kich_ban.json --out vaq-nano_6-video.mp4
 ```
 
 Ra kèm `vaq-nano_6-video.srt`. Video không có nhạc: chọn nhạc miễn phí bản quyền của nền tảng lúc đăng.
 
 **Tuỳ chọn:**
 
-- Video kiểu cũ ~35 giây: `python3 ../../$S/tao_video.py mau_video.html --out vaq-nano_6-video.mp4`
-- Chèn logo vào một ảnh bất kỳ: `python3 ../../brand/chen_logo.py vao.png ra.png --vi-tri top --ty-le 0.05`
+- Video kiểu cũ ~35 giây: `python3 $S/tao_video.py mau_video.html --out vaq-nano_6-video.mp4`
+- Chèn logo vào một ảnh bất kỳ: `python3 $S/../../brand/chen_logo.py vao.png ra.png --vi-tri top --ty-le 0.05`
 
 **Quy tắc đặt tên file ra:** `<ten-san-pham>_<so>-<loai>.jpg` (chữ thường, không dấu, nối bằng `-`).
 

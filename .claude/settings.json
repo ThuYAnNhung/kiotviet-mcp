@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(python3 *)",
+      "Bash(python3 -m pip install *)",
+      "Bash(pip install *)",
+      "Bash(pip3 install *)",
+      "Bash(uvicorn main:app*)",
+      "Bash(ffmpeg *)",
+      "Bash(ffprobe *)",
+      "Bash(curl -s https://kiotviet-mcp.onrender.com*)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git checkout *)",
+      "Bash(git switch *)",
+      "Bash(git branch*)",
+      "Bash(git fetch*)",
+      "Bash(git pull*)",
+      "Bash(git merge *)",
+      "Bash(git push*)",
+      "WebFetch(domain:thuyannhung.com)",
+      "WebFetch(domain:www.thuyannhung.com)",
+      "WebFetch(domain:kiotviet-mcp.onrender.com)"
+    ],
+    "ask": [
+      "Bash(rm *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git reset --hard*)",
+      "Bash(rm -rf *)"
+    ]
+  }
+}

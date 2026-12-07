@@ -1,0 +1,11 @@
+# Thư viện cho phần 2 (ảnh & video sản phẩm). Không cần cho server KiotViet.
+# Cài: python3 -m pip install -r requirements-anh-video.txt && python3 -m playwright install chromium
+# Ngoài ra cần ffmpeg (Mac: brew install ffmpeg).
+pillow
+numpy
+scipy
+playwright
+opencv-python-headless
+qrcode
+soundfile
+sherpa-onnx==1.13.8  # bản 2.x đọc tiếng Việt bị lỗi
