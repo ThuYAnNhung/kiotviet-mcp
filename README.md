@@ -152,6 +152,8 @@ Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"* hoặc *"Khách 091
 | `Lỗi: KiotViet từ chối xác thực` | Sai `KIOTVIET_RETAILER` | Kiểm tra tên gian hàng (chỉ phần đầu, không có `.kiotviet.vn`) |
 | `Lỗi gọi KiotViet API (Mã: 429)` | Gọi quá nhiều lần trong thời gian ngắn | Chờ vài phút rồi hỏi lại |
 | Tìm tên không ra nhưng chắc chắn có hàng | Gõ khác tên trên KiotViet | Gõ một phần tên ngắn hơn, hoặc gõ đúng mã hàng |
+| `/mcp` trả lỗi **421 Misdirected Request** | Server chặn địa chỉ lạ (chống DNS rebinding); địa chỉ đang dùng chưa có trong danh sách cho phép | Trên Render tự nhận địa chỉ `.onrender.com`. Dùng tên miền riêng thì thêm biến `MCP_ALLOWED_HOSTS=ten-mien-cua-anh.com` |
+| `/mcp` trả lỗi **403 Invalid Origin** | Trợ lý gọi từ trang web chưa được cho phép | Thêm biến `MCP_ALLOWED_ORIGINS=https://...` (địa chỉ trang của trợ lý) |
 | Trợ lý báo không kết nối được MCP | Dán thiếu `/mcp`, chọn sai kiểu kết nối, hoặc server Render đang ngủ | Dán đủ `.../mcp`, chọn SSE, mở trang `/` cho server thức rồi thử lại |
 
 Xem nhật ký lỗi: Render → service → tab **Logs**.
