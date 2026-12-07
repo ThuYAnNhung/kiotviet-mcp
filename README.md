@@ -4,7 +4,7 @@ Repo này có 2 phần độc lập:
 
 | Phần | Thư mục / file | Dùng để làm gì |
 |---|---|---|
-| **1. MCP Server KiotViet** | `main.py`, `requirements.txt` | Cho trợ lý AI (Gemini Spark, Claude…) tra **tồn kho, giá bán** và **công nợ khách hàng** trên KiotViet |
+| **1. MCP Server KiotViet** | `main.py`, `requirements.txt`, `tests/` | Cho trợ lý AI (Gemini Spark, Claude…) tra **tồn kho, giá bán**, **công nợ khách hàng**, **công nợ nhà cung cấp** và **hàng lãi mỏng** trên KiotViet (chỉ đọc) |
 | **2. Ảnh & video sản phẩm** | `infographic/`, `brand/` | Dựng bộ ảnh infographic 9:16, ảnh vuông KiotViet, video 30 giây có giọng đọc cho từng sản phẩm thú y |
 
 Mục lục:
@@ -16,7 +16,8 @@ Mục lục:
   - [1.4. Đưa server lên mạng (Render.com)](#14-đưa-server-lên-mạng-rendercom)
   - [1.5. Kết nối với trợ lý AI](#15-kết-nối-với-trợ-lý-ai)
   - [1.6. Lỗi thường gặp](#16-lỗi-thường-gặp)
-  - [1.7. Những chỗ cần sửa trong main.py](#17-những-chỗ-cần-sửa-trong-mainpy)
+  - [1.7. Những chỗ cần sửa trong main.py](#17-các-lỗi-đã-sửa-và-còn-lại-trong-mainpy)
+  - [1.8. Chạy test](#18-chạy-test)
 - [Phần 2. Ảnh & video sản phẩm](#phần-2-ảnh--video-sản-phẩm)
   - [2.1. Cài đặt một lần](#21-cài-đặt-một-lần)
   - [2.2. Quy trình cho một sản phẩm](#22-quy-trình-cho-một-sản-phẩm)
@@ -30,7 +31,7 @@ Mục lục:
 
 ### 1.1. Server làm được gì
 
-MCP (Model Context Protocol) là chuẩn để trợ lý AI gọi được công cụ bên ngoài. Server này cung cấp 2 công cụ:
+MCP (Model Context Protocol) là chuẩn để trợ lý AI gọi được công cụ bên ngoài. Server này cung cấp 5 công cụ, tất cả **chỉ đọc**:
 
 | Công cụ | Hỏi trợ lý kiểu | Trả về |
 |---|---|---|
@@ -38,7 +39,32 @@ MCP (Model Context Protocol) là chuẩn để trợ lý AI gọi được công
 | `kiem_tra_cong_no_khach_hang(ten_hoac_sdt)` | "Đại lý Hùng còn nợ bao nhiêu?" | Tối đa 5 khách: mã, tên, SĐT, công nợ |
 | `goi_y_hang_cho_khach(khach_hang, nhu_cau, so_thang)` | "Gợi ý thuốc amox cho đại lý Hùng" | Hàng **vừa phân khúc giá** khách hay mua (theo hóa đơn 12 tháng; món khách đã mua từ 2 lần luôn tính vừa phân khúc), tồn nhiều lên đầu, 🔥 lô < 90 ngày cần đẩy deal, ⚠️ lô < 6 tháng để biết |
 
+| `cong_no_nha_cung_cap(ten_hoac_ma_ncc, so_thang)` | "Mình còn nợ công ty A bao nhiêu?", "Đang nợ những NCC nào?" | Để trống tên: mọi NCC đang nợ, nợ nhiều lên đầu, kèm tổng. Có tên: nợ cần trả, bảng **phiếu nhập chưa trả hết** (Mã phiếu \| Ngày nhập \| Số ngày nợ \| Cần trả NCC \| Đã trả \| Còn nợ \| Hạn trả), bảng **đối chiếu** nợ KiotViet với tổng phiếu (cột Chênh lệch, ⚠️ khi khác 0) |
+| `hang_lai_mong(ten_hoac_ma_san_pham, nhom_hang, bien_toi_thieu, chi_hien_canh_bao, chi_hang_con_ton)` | "Mã nào đang lãi mỏng?", "Kiểm tra giá vốn nhóm kháng sinh" | Bảng **Mã \| Tên hàng \| Giá nhập \| Giá sỉ \| Giá lẻ \| Biên độ lợi nhuận sỉ \| Biên độ lợi nhuận lẻ \| Cảnh báo**, biên thấp nhất lên đầu. ⚠️ lãi mỏng, LỖ, chưa có giá vốn, giá vốn thấp bất thường (nghi mã chuyển từ app KiotViet khác), giá vốn 2 kho lệch nhau. **Chỉ báo, không sửa** |
+
 Quy tắc kho, lô "gửi công ty", cận date: xem [`CLAUDE.md`](CLAUDE.md).
+
+**Công nợ NCC – cách tính:**
+
+- Nợ cần trả lấy từ `GET /suppliers` (trường `debt`). Bản KiotViet có nơi ghi số âm cho khoản mình nợ NCC, nên server lấy **trị tuyệt đối** và in kèm "số gốc KiotViet" để anh so màn hình.
+- Phiếu nhập lấy từ `GET /purchaseorders`, chỉ phiếu **đã nhập hàng** (bỏ phiếu tạm, phiếu huỷ). Còn nợ = Cần trả NCC (`total`) − Đã trả (`totalPayment`, hoặc cộng các lần thanh toán).
+- KiotViet **không lưu hạn trả NCC** trên phiếu nhập → cột Hạn trả ghi `[cần bổ sung]`, xem "Số ngày nợ" để biết phiếu nào lâu.
+- Chênh lệch giữa nợ KiotViet và tổng phiếu thường do nợ cũ hơn khoảng đang xem (tăng `so_thang`, tối đa 24), trả NCC qua sổ quỹ không gắn phiếu, hoặc trả hàng nhập.
+
+**Hàng lãi mỏng – cách tính:**
+
+- Giá nhập = **giá vốn KiotViet** (trường `cost` trong tồn kho, bình quân theo tồn 2 kho; hết tồn thì lấy giá vốn lớn nhất).
+- Giá sỉ / giá lẻ: bảng giá có tên chứa "sỉ" là giá sỉ, chứa "lẻ" là giá lẻ; **giá chung** (`basePrice`) bù cho bên còn thiếu. Không có bảng giá nào thì giá chung tính là giá sỉ (đổi bằng biến `GIA_CHUNG_LA=le`).
+- Biên độ lợi nhuận = (Giá bán − Giá vốn) / Giá bán. Lãi mỏng khi biên theo giá sỉ (không có giá sỉ thì theo giá lẻ) dưới `bien_toi_thieu`, mặc định **10%** (đổi mặc định bằng biến `BIEN_LAI_MONG`).
+- Giá vốn thấp bất thường = dưới 30% giá bán: hay gặp ở mã chuyển từ app KiotViet khác. Server **chỉ báo**, anh kiểm tra lại phiếu nhập.
+- Để trống tên hàng = quét toàn bộ hàng hóa (tối đa 3.000 mã), kết quả nhớ 30 phút.
+
+Biến môi trường tuỳ chọn (đặt trên Render nếu muốn đổi):
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `BIEN_LAI_MONG` | `10` | % biên lãi tối thiểu, dưới mức này báo ⚠️ lãi mỏng |
+| `GIA_CHUNG_LA` | `si` | Khi mã hàng không có bảng giá sỉ/lẻ: giá chung là giá sỉ (`si`) hay giá lẻ (`le`) |
 
 Đường dẫn của server:
 
@@ -144,7 +170,7 @@ Mỗi lần push code mới lên nhánh `main`, Render tự cập nhật.
   claude mcp add --transport sse kiotviet https://<địa-chỉ-server>/mcp
   ```
 
-Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"* hoặc *"Khách 0912xxxxxx còn nợ bao nhiêu?"*.
+Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"*, *"Khách 0912xxxxxx còn nợ bao nhiêu?"*, *"Mình đang nợ những NCC nào?"* hoặc *"Mã kháng sinh nào đang lãi mỏng?"*.
 
 ### 1.6. Lỗi thường gặp
 
@@ -180,6 +206,20 @@ Còn lại, chưa gấp:
 | 6 | Log hiện `AssertionError: Unexpected message` mỗi khi trợ lý ngắt kết nối | Không ảnh hưởng kết quả; sửa khi viết lại middleware |
 | 7 | Chỉ hỗ trợ kiểu kết nối SSE | Thêm Streamable HTTP khi trợ lý nào đó bỏ SSE |
 | — | Tham số tìm kiếm (mục 3) theo tài liệu KiotViet, chưa thử với tài khoản thật | Sau khi deploy, hỏi thử vài sản phẩm/khách để xác nhận |
+
+### 1.8. Chạy test
+
+Test giả lập KiotViet (không cần mã kết nối, không gọi KiotViet thật), kiểm tra cả việc server **chỉ đọc** (chỉ POST để xin token, mọi lệnh khác là GET):
+
+```bash
+pip install -r requirements.txt pytest
+```
+
+```bash
+pytest -q
+```
+
+Xem mẫu kết quả 2 công cụ mới: `pytest -q -s -k in_mau`.
 
 ---
 
