@@ -1,4 +1,5 @@
 import functools
+from contextlib import asynccontextmanager
 import os
 from concurrent.futures import ThreadPoolExecutor
 import re
@@ -10,7 +11,7 @@ from urllib.parse import quote
 
 import anyio
 import requests
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mcp.server.fastmcp import FastMCP
@@ -32,6 +33,8 @@ mcp = FastMCP(
     "KiotViet-MCP",
     sse_path="/mcp",
     message_path="/messages",
+    streamable_http_path="/mcp",
+    stateless_http=True,  # không giữ phiên: Render khởi động lại cũng không làm hỏng kết nối
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=ALLOWED_HOSTS,
@@ -492,44 +495,61 @@ def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12)
         return f"Lỗi xử lý: {e}"
 
 
-# 2. Tạo ứng dụng FastAPI chính
-app = FastAPI(title="KiotViet MCP Server")
+# 2. Hai kiểu kết nối MCP trên cùng địa chỉ /mcp:
+#    - Streamable HTTP (chuẩn mới, Claude.ai dùng): POST /mcp  (POST / cũng nhận, phòng khi dán thiếu /mcp)
+#    - SSE (kiểu cũ): GET /mcp (Accept: text/event-stream) + POST /messages
+mcp_http_app = mcp.streamable_http_app()
+mcp_sse_app = mcp.sse_app()
+
+TRA_LOI_KIEM_TRA = {"status": "ok", "service": "KiotViet MCP Server", "transport": ["streamable-http", "sse"]}
+
+
+async def mcp_router(scope, receive, send):
+    if scope["type"] == "http":
+        duong_dan = scope["path"].rstrip("/") or "/"
+        phuong_thuc = scope["method"]
+        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        accept = headers.get("accept", "")
+        if duong_dan in ("/mcp", "/", "/sse"):
+            # các lượt "gõ cửa" kiểm tra (HEAD/OPTIONS, POST không phải MCP) -> trả 200 cho dễ chịu
+            if phuong_thuc in ("HEAD", "OPTIONS") or (
+                    phuong_thuc == "POST" and "text/event-stream" not in accept and "application/json" not in accept):
+                await JSONResponse(TRA_LOI_KIEM_TRA)(scope, receive, send)
+                return
+            la_http = phuong_thuc in ("POST", "DELETE") or "mcp-session-id" in headers
+            if la_http:
+                scope = dict(scope, path="/mcp", raw_path=b"/mcp")
+                await mcp_http_app(scope, receive, send)
+                return
+        if duong_dan == "/messages":  # tránh chuyển hướng 307 sang /messages/
+            scope = dict(scope, path="/messages/", raw_path=b"/messages/")
+    await mcp_sse_app(scope, receive, send)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    async with mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(title="KiotViet MCP Server", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["mcp-session-id"],
 )
 
-# 3. Phản hồi 200 OK cho Health Check và OAuth Check của Spark
+
+# 3. Trang kiểm tra server còn sống (Render health check)
 @app.api_route("/", methods=["GET", "HEAD"])
 async def health_check():
     return JSONResponse(content={"status": "ok", "message": "KiotViet MCP Server is running"}, status_code=200)
 
-@app.api_route("/.well-known/oauth-protected-resource", methods=["GET", "HEAD"])
-@app.api_route("/.well-known/oauth-protected-resource/mcp", methods=["GET", "HEAD"])
-async def oauth_dummy():
-    return JSONResponse(content={"status": "ok"}, status_code=200)
 
-# 4. Xử lý phản hồi 200 OK cho tất cả lượt kiểm tra (POST/HEAD/OPTIONS) tại /mcp
-@app.middleware("http")
-async def handle_mcp_probes(request: Request, call_next):
-    path = request.url.path.rstrip("/")
-    method = request.method
-    
-    if path in ["/mcp", "/sse"]:
-        if method in ["HEAD", "OPTIONS", "POST"]:
-            accept = request.headers.get("accept", "")
-            if "text/event-stream" not in accept:
-                return JSONResponse(
-                    content={"status": "ok", "service": "KiotViet MCP Server", "transport": "sse"},
-                    status_code=200
-                )
+# Không khai báo /.well-known/oauth-*: server KHÔNG cần đăng nhập, theo chuẩn MCP các địa chỉ này phải 404.
+# (Trước đây trả 200 giả -> Claude.ai tưởng server đòi đăng nhập.)
 
-    return await call_next(request)
-
-# 5. Tích hợp MCP SSE
-mcp_sse_app = mcp.sse_app()
-app.mount("/", mcp_sse_app)
+app.mount("/", mcp_router)
