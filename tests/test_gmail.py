@@ -201,3 +201,11 @@ def test_tra_kho_dung_tham_so_name_va_cong_ton_cac_kho():
     assert ds[0]["ton"] == 10 and ds[0]["mo_ta"] == "Trị nội ngoại ký sinh"
     dong = kiotviet.dinh_dang_sp(ds, mo_ta=False)
     assert "Tồn: 10 Lọ (Tô Hiệu 3, Kho 21 Tô Hiệu 7)" in dong and "Mô tả" not in dong
+
+
+def test_bao_cao_lich_trinh_tu_dong_khong_tra_loi_chua_hieu(email_moi_truong):
+    # Báo cáo do lịch trình tự động gửi (không có header của agent) và thư anh trả lời báo cáo:
+    # agent phải im lặng, không gửi "Em chưa hiểu thư này".
+    dieu_khien.xu_ly_thu(_thu("[An Nhung] Tin khách 07h50 – 1 việc", "TÓM TẮT: ..."))
+    dieu_khien.xu_ly_thu(_thu("Re: [An Nhung] Tin khách 07h50 – 1 việc", "Công ty ngưng sản xuất"))
+    assert email_moi_truong == []

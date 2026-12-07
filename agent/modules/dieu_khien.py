@@ -126,7 +126,9 @@ def xu_ly_thu(thu: dict) -> None:
             _duyet_bang_thu(m.group(1), thu.get("noi_dung", ""))
             return
         if "[An Nhung" in chu_de:
-            bao_anh.gui("Em chưa hiểu thư này. " + HUONG_DAN_EMAIL)
+            # Báo cáo của lịch trình tự động (hoặc anh trả lời/ghi chú vào báo cáo đó):
+            # không phải lệnh cho agent, im lặng bỏ qua để không trả lời "chưa hiểu".
+            log.info("Bỏ qua thư báo cáo tự động: %s", chu_de[:80])
             return
         tieu_de = chu_de.strip().lstrip("/")
         tu_dau, _, phan_sau = tieu_de.partition(" ")
