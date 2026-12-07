@@ -132,14 +132,16 @@ Mỗi lần push code mới lên nhánh `main`, Render tự cập nhật.
 
 ### 1.5. Kết nối với trợ lý AI
 
-Địa chỉ MCP luôn là: **`https://<địa-chỉ-server>/mcp`**, kiểu kết nối **SSE**, **không** cần đăng nhập/OAuth.
+Kiểu kết nối **SSE**, **không** dùng OAuth. Server khoá bằng **mã khoá** `MCP_API_KEY` (xem [Bảo mật](#bảo-mật)). Địa chỉ dán vào trợ lý:
 
-- **Gemini Spark**: thêm MCP server / connector mới, dán địa chỉ trên.
+**`https://<địa-chỉ-server>/mcp?key=<MÃ_KHOÁ>`**
+
+- **Gemini Spark**: Connected Apps → Custom apps for Spark → thêm app mới → dán địa chỉ trên (có `?key=`). Phần OAuth để trống. Nếu báo không kết nối được, thử địa chỉ dự phòng `https://<địa-chỉ-server>/k/<MÃ_KHOÁ>/mcp`.
 - **Claude Desktop / claude.ai**: Settings → Connectors → Add custom connector → dán địa chỉ trên.
 - **Claude Code** (dòng lệnh):
 
   ```bash
-  claude mcp add --transport sse kiotviet https://<địa-chỉ-server>/mcp
+  claude mcp add --transport sse kiotviet https://<địa-chỉ-server>/mcp --header "Authorization: Bearer <MÃ_KHOÁ>"
   ```
 
 Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"* hoặc *"Khách 0912xxxxxx còn nợ bao nhiêu?"*.
@@ -152,6 +154,9 @@ Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"* hoặc *"Khách 091
 | `Lỗi: KiotViet từ chối xác thực` | Sai `KIOTVIET_RETAILER` | Kiểm tra tên gian hàng (chỉ phần đầu, không có `.kiotviet.vn`) |
 | `Lỗi gọi KiotViet API (Mã: 429)` | Gọi quá nhiều lần trong thời gian ngắn | Chờ vài phút rồi hỏi lại |
 | Tìm tên không ra nhưng chắc chắn có hàng | Gõ khác tên trên KiotViet | Gõ một phần tên ngắn hơn, hoặc gõ đúng mã hàng |
+| `/mcp` trả `Thiếu hoặc sai mã khoá` (403) | Địa chỉ thiếu `?key=` hoặc mã khác với `MCP_API_KEY` trên Render | Chép lại đúng mã từ Render → Environment, dán lại địa chỉ có `?key=` |
+| `/mcp` trả lỗi **421 Misdirected Request** | Server chặn địa chỉ lạ (chống DNS rebinding); địa chỉ đang dùng chưa có trong danh sách cho phép | Trên Render tự nhận địa chỉ `.onrender.com`. Dùng tên miền riêng thì thêm biến `MCP_ALLOWED_HOSTS=ten-mien-cua-anh.com` |
+| `/mcp` trả lỗi **403 Invalid Origin** | Trợ lý gọi từ trang web chưa được cho phép | Thêm biến `MCP_ALLOWED_ORIGINS=https://...` (địa chỉ trang của trợ lý) |
 | Trợ lý báo không kết nối được MCP | Dán thiếu `/mcp`, chọn sai kiểu kết nối, hoặc server Render đang ngủ | Dán đủ `.../mcp`, chọn SSE, mở trang `/` cho server thức rồi thử lại |
 
 Xem nhật ký lỗi: Render → service → tab **Logs**.
@@ -168,9 +173,10 @@ Xem nhật ký lỗi: Render → service → tab **Logs**.
 | 4 | Chữ tìm kiếm ghép thẳng vào URL | Gửi qua `params`, tên có dấu cách, `&`, `+` vẫn đúng |
 | 5 | Mỗi lần hỏi xin token mới | Giữ token ~24 giờ, tự xin lại khi hết hạn hoặc bị từ chối |
 | 8 | Phiên bản `mcp` không ghim | Ghim `mcp==1.30.0` (đã chạy thử) |
-| 9 | Trên Render, cổng `/mcp` trả `Invalid Host header` → trợ lý AI không kết nối được | Tắt kiểm tra Host của FastMCP (chỉ cần cho server chạy trên máy cá nhân) — 07/12/2026 |
+| 9 | Trên Render, cổng `/mcp` trả `Invalid Host header` (421) → trợ lý AI không kết nối được | Cho phép địa chỉ `.onrender.com` (vẫn giữ chống DNS rebinding) — 07/12/2026 |
 | 10 | `message_path="/messages"` thiếu `/` cuối → mọi lệnh gửi lên bị chuyển hướng 307, gọi công cụ hỏng | Đổi thành `/messages/` — 07/12/2026 |
 | 6 | Log hiện `AssertionError: Unexpected message` mỗi khi trợ lý ngắt kết nối | Viết lại middleware dạng ASGI thuần — 07/12/2026 |
+| 11 | Server không có mật khẩu: ai biết địa chỉ `/mcp` đều xem được tồn kho, công nợ | Thêm mã khoá `MCP_API_KEY` (mục Bảo mật) — 07/12/2026 |
 
 Còn lại, chưa gấp:
 
@@ -300,5 +306,11 @@ Ra kèm `vaq-nano_6-video.srt`. Video không có nhạc: chọn nhạc miễn ph
 ## Bảo mật
 
 - **Không bao giờ** ghi `CLIENT_ID`, `CLIENT_SECRET` vào code hay commit lên GitHub. Chỉ đặt ở biến môi trường (máy tính hoặc Render).
-- Server **không có đăng nhập**: ai biết địa chỉ `/mcp` đều tra được tồn kho và công nợ khách. Giữ kín địa chỉ; nếu lộ, đổi tên service trên Render hoặc tạo lại Client Secret trên KiotViet.
+- Cổng `/mcp` khoá bằng **mã khoá** `MCP_API_KEY`: không có mã thì không tra được tồn kho, công nợ. Cách đặt:
+  1. Tạo mã ngẫu nhiên trên máy Mac: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`.
+  2. Render → service `kiotviet-mcp` → **Environment** → **Add Environment Variable**: Key `MCP_API_KEY`, Value là mã vừa tạo → **Save Changes** (Render tự khởi động lại).
+  3. Sửa địa chỉ trong trợ lý AI thành `.../mcp?key=<MÃ>` (mục 1.5).
+- Chưa đặt `MCP_API_KEY` thì server vẫn mở như trước, log Render báo `CẢNH BÁO: chưa đặt MCP_API_KEY`.
+- Mã khoá cũng là mật khẩu: không gửi qua Zalo/Messenger, không dán vào chat với AI. Nghi lộ thì tạo mã mới, thay trên Render và trong trợ lý.
+- Log Render ghi cả địa chỉ có `?key=`; chỉ tài khoản Render của anh xem được.
 - Lỡ để lộ Client Secret: vào KiotViet → Thiết lập kết nối API → tạo mã mới, cập nhật lại trên Render.
