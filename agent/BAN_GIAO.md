@@ -39,11 +39,15 @@ Sổ tay vận hành: https://claude.ai/artifact/W249DqdJvof5fhdWBLiaY4 (mục 6
 - `khach.md` (từ skill AN-TD-03): giọng anh An, bảng viết tắt (enro, colis, linspec... hỏi dạng nước/tiêm/trộn), 10 câu khách hay hỏi.
 - `dang_bai.md` (từ skill AN-MK-01), `khuyen_mai.md` (chính sách giá KM). Mỗi lệnh chỉ đọc tệp của nó.
 
-## Còn chờ anh trả lời
-- "Không nhận trả lại hàng": em hiểu là hàng dùng không hết/đổi ý; hàng lỗi khi nhận vẫn đổi theo web. Đúng không?
-- "Không ghi nợ": khách mới/lẻ trả lời không ghi nợ; khách quen hỏi nợ thì chuyển anh. Đồng ý không?
-- Giảm 5–8% khi "lấy nhiều": từ bao nhiêu tiền một đơn?
+## Anh đã trả lời 07/12 (đã ghi vào agent/kien_thuc/khach.md, bản bcc0958, đã lên Mac)
+- Không nhận trả hàng: chỉ khi khách đổi ý hoặc dùng không hết; hàng lỗi, vỡ, sai, hết hạn khi nhận vẫn đổi theo web. ĐÚNG.
+- Không ghi nợ: khách mới, khách lẻ thì không ghi nợ; khách quen hỏi nợ thì chuyển anh. ĐÚNG.
+- Giảm 5–8%: tính theo số lượng để khích khách lấy thêm, chỉ mời khi đơn khoảng 2 triệu trở lên; mức cụ thể anh duyệt.
+
+## Còn chờ anh
 - Web thuyannhung.com: trang Phương thức thanh toán còn chữ mẫu tài khoản ngân hàng; trang Vận chuyển hiện mã HTML thô.
+- Mật khẩu ứng dụng Gmail đã lộ trong chat: thu hồi, tạo mới, chạy `bash agent/mac/nhap_gmail.sh`.
+- Trên Mac có 2 tệp sửa dở chưa đẩy lên GitHub (07/12): agent/modules/dieu_khien.py, tests/test_gmail.py. Xem lại và đẩy lên nhánh.
 
 ## Tác vụ định kỳ trên đám mây (chạy gói Claude, khoảng 0h để không ăn khung 5 giờ ban ngày)
 - 0h23 hằng ngày Cảnh báo dịch; 0h37 thứ Ba Hiệu quả nhắn khách; 0h37 thứ Năm Khách giảm sản lượng; 0h29 thứ Sáu Khuyến mãi + cập nhật trang ưu đãi https://claude.ai/artifact/GzuNktbYrZkTwbDDnRvwym (km.json, `duyet:false` chờ anh); 0h41 thứ Bảy Đề xuất đặt hàng NCC.
