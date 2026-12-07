@@ -4,7 +4,7 @@ Repo này có 2 phần độc lập:
 
 | Phần | Thư mục / file | Dùng để làm gì |
 |---|---|---|
-| **1. MCP Server KiotViet** | `main.py`, `requirements.txt` | Cho trợ lý AI (Gemini Spark, Claude…) tra **tồn kho, giá bán** và **công nợ khách hàng** trên KiotViet |
+| **1. MCP Server KiotViet** | `main.py`, `requirements.txt` | Cho trợ lý AI (Gemini Spark, Claude…) tra **tồn kho, giá bán, công nợ khách hàng** và **gợi ý hàng cho khách** trên KiotViet |
 | **2. Ảnh & video sản phẩm** | `infographic/`, `brand/` | Dựng bộ ảnh infographic 9:16, ảnh vuông KiotViet, video 30 giây có giọng đọc cho từng sản phẩm thú y |
 
 Mục lục:
@@ -16,7 +16,7 @@ Mục lục:
   - [1.4. Đưa server lên mạng (Render.com)](#14-đưa-server-lên-mạng-rendercom)
   - [1.5. Kết nối với trợ lý AI](#15-kết-nối-với-trợ-lý-ai)
   - [1.6. Lỗi thường gặp](#16-lỗi-thường-gặp)
-  - [1.7. Những chỗ cần sửa trong main.py](#17-những-chỗ-cần-sửa-trong-mainpy)
+  - [1.7. Các lỗi đã sửa và còn lại trong main.py](#17-các-lỗi-đã-sửa-và-còn-lại-trong-mainpy)
 - [Phần 2. Ảnh & video sản phẩm](#phần-2-ảnh--video-sản-phẩm)
   - [2.1. Cài đặt một lần](#21-cài-đặt-một-lần)
   - [2.2. Quy trình cho một sản phẩm](#22-quy-trình-cho-một-sản-phẩm)
@@ -30,7 +30,7 @@ Mục lục:
 
 ### 1.1. Server làm được gì
 
-MCP (Model Context Protocol) là chuẩn để trợ lý AI gọi được công cụ bên ngoài. Server này cung cấp 2 công cụ:
+MCP (Model Context Protocol) là chuẩn để trợ lý AI gọi được công cụ bên ngoài. Server này cung cấp 3 công cụ (chỉ đọc):
 
 | Công cụ | Hỏi trợ lý kiểu | Trả về |
 |---|---|---|
@@ -44,9 +44,9 @@ Quy tắc kho, lô "gửi công ty", cận date: xem [`CLAUDE.md`](CLAUDE.md).
 
 | Đường dẫn | Ý nghĩa |
 |---|---|
-| `/` | Kiểm tra server còn sống (trả `{"status": "ok"}`) |
-| `/mcp` | Cổng MCP — dán địa chỉ này vào trợ lý AI. Nhận cả **Streamable HTTP** (chuẩn mới, Claude.ai dùng) và **SSE** (kiểu cũ) |
-| `/messages` | Server tự dùng, không cần đụng tới |
+| `/` | Kiểm tra server còn sống bằng GET (trả `{"status": "ok"}`). POST vào `/` cũng được nhận như `/mcp`, phòng khi dán thiếu `/mcp` |
+| `/mcp` | Cổng MCP — dán địa chỉ này vào trợ lý AI. Nhận cả **Streamable HTTP** (chuẩn mới, Claude.ai dùng: POST `/mcp`) và **SSE** (kiểu cũ: GET `/mcp` + POST `/messages`) |
+| `/messages` | Phần của kiểu SSE, server tự dùng, không cần đụng tới |
 
 ### 1.2. Lấy mã kết nối KiotViet
 
@@ -114,7 +114,7 @@ Thử gọi công cụ bằng giao diện MCP Inspector (cần Node.js):
 npx @modelcontextprotocol/inspector
 ```
 
-Trong Inspector chọn Transport **SSE**, URL `http://localhost:8000/mcp`, bấm Connect → Tools → chọn công cụ → Run.
+Trong Inspector chọn Transport **Streamable HTTP** (hoặc **SSE**), URL `http://localhost:8000/mcp`, bấm Connect → Tools → chọn công cụ → Run.
 
 ### 1.4. Đưa server lên mạng (Render.com)
 
@@ -141,8 +141,10 @@ Mỗi lần push code mới lên nhánh `main`, Render tự cập nhật.
 - **Claude Code** (dòng lệnh):
 
   ```bash
-  claude mcp add --transport sse kiotviet https://<địa-chỉ-server>/mcp
+  claude mcp add --transport http kiotviet https://<địa-chỉ-server>/mcp
   ```
+
+  (Trợ lý đời cũ chỉ hỗ trợ SSE thì đổi `--transport http` thành `--transport sse`.)
 
 Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"* hoặc *"Khách 0912xxxxxx còn nợ bao nhiêu?"*.
 
@@ -156,7 +158,7 @@ Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"* hoặc *"Khách 091
 | Tìm tên không ra nhưng chắc chắn có hàng | Gõ khác tên trên KiotViet | Gõ một phần tên ngắn hơn, hoặc gõ đúng mã hàng |
 | `/mcp` trả lỗi **421 Misdirected Request** | Server chặn địa chỉ lạ (chống DNS rebinding); địa chỉ đang dùng chưa có trong danh sách cho phép | Trên Render tự nhận địa chỉ `.onrender.com`. Dùng tên miền riêng thì thêm biến `MCP_ALLOWED_HOSTS=ten-mien-cua-anh.com` |
 | `/mcp` trả lỗi **403 Invalid Origin** | Trợ lý gọi từ trang web chưa được cho phép | Thêm biến `MCP_ALLOWED_ORIGINS=https://...` (địa chỉ trang của trợ lý) |
-| Trợ lý báo không kết nối được MCP | Dán thiếu `/mcp`, chọn sai kiểu kết nối, hoặc server Render đang ngủ | Dán đủ `.../mcp`, chọn SSE, mở trang `/` cho server thức rồi thử lại |
+| Trợ lý báo không kết nối được MCP | Dán thiếu `/mcp`, chọn sai kiểu kết nối, hoặc server Render đang ngủ | Dán đủ `.../mcp`, chọn Streamable HTTP (hoặc SSE nếu trợ lý chỉ hỗ trợ kiểu cũ), mở trang `/` cho server thức rồi thử lại |
 
 Xem nhật ký lỗi: Render → service → tab **Logs**.
 
@@ -171,6 +173,7 @@ Xem nhật ký lỗi: Render → service → tab **Logs**.
 | 3 | Tham số tìm kiếm không có trong tài liệu (`kw`, `searchText`) | Sản phẩm: tìm theo `name`, không ra thì tìm đúng mã hàng. Khách: gõ số → tìm theo SĐT (bỏ dấu chấm, cách); gõ chữ → tìm theo tên, không ra thì theo mã khách |
 | 4 | Chữ tìm kiếm ghép thẳng vào URL | Gửi qua `params`, tên có dấu cách, `&`, `+` vẫn đúng |
 | 5 | Mỗi lần hỏi xin token mới | Giữ token ~24 giờ, tự xin lại khi hết hạn hoặc bị từ chối |
+| 7 | Chỉ hỗ trợ kiểu kết nối SSE | Đã thêm Streamable HTTP, cùng địa chỉ `/mcp`, SSE vẫn giữ |
 | 8 | Phiên bản `mcp` không ghim | Ghim `mcp==1.30.0` (đã chạy thử) |
 
 Còn lại, chưa gấp:
@@ -178,7 +181,6 @@ Còn lại, chưa gấp:
 | # | Vấn đề | Ghi chú |
 |---|---|---|
 | 6 | Log hiện `AssertionError: Unexpected message` mỗi khi trợ lý ngắt kết nối | Không ảnh hưởng kết quả; sửa khi viết lại middleware |
-| 7 | Chỉ hỗ trợ kiểu kết nối SSE | Thêm Streamable HTTP khi trợ lý nào đó bỏ SSE |
 | — | Tham số tìm kiếm (mục 3) theo tài liệu KiotViet, chưa thử với tài khoản thật | Sau khi deploy, hỏi thử vài sản phẩm/khách để xác nhận |
 
 ---
