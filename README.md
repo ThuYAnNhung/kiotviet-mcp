@@ -132,14 +132,16 @@ Mỗi lần push code mới lên nhánh `main`, Render tự cập nhật.
 
 ### 1.5. Kết nối với trợ lý AI
 
-Địa chỉ MCP luôn là: **`https://<địa-chỉ-server>/mcp`**, kiểu kết nối **SSE**, **không** cần đăng nhập/OAuth.
+Kiểu kết nối **SSE**, **không** dùng OAuth. Server khoá bằng **mã khoá** `MCP_API_KEY` (xem [Bảo mật](#bảo-mật)). Địa chỉ dán vào trợ lý:
 
-- **Gemini Spark**: thêm MCP server / connector mới, dán địa chỉ trên.
+**`https://<địa-chỉ-server>/mcp?key=<MÃ_KHOÁ>`**
+
+- **Gemini Spark**: Connected Apps → Custom apps for Spark → thêm app mới → dán địa chỉ trên (có `?key=`). Phần OAuth để trống. Nếu báo không kết nối được, thử địa chỉ dự phòng `https://<địa-chỉ-server>/k/<MÃ_KHOÁ>/mcp`.
 - **Claude Desktop / claude.ai**: Settings → Connectors → Add custom connector → dán địa chỉ trên.
 - **Claude Code** (dòng lệnh):
 
   ```bash
-  claude mcp add --transport sse kiotviet https://<địa-chỉ-server>/mcp
+  claude mcp add --transport sse kiotviet https://<địa-chỉ-server>/mcp --header "Authorization: Bearer <MÃ_KHOÁ>"
   ```
 
 Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"* hoặc *"Khách 0912xxxxxx còn nợ bao nhiêu?"*.
@@ -152,6 +154,7 @@ Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"* hoặc *"Khách 091
 | `Lỗi: KiotViet từ chối xác thực` | Sai `KIOTVIET_RETAILER` | Kiểm tra tên gian hàng (chỉ phần đầu, không có `.kiotviet.vn`) |
 | `Lỗi gọi KiotViet API (Mã: 429)` | Gọi quá nhiều lần trong thời gian ngắn | Chờ vài phút rồi hỏi lại |
 | Tìm tên không ra nhưng chắc chắn có hàng | Gõ khác tên trên KiotViet | Gõ một phần tên ngắn hơn, hoặc gõ đúng mã hàng |
+| `/mcp` trả `Thiếu hoặc sai mã khoá` (403) | Địa chỉ thiếu `?key=` hoặc mã khác với `MCP_API_KEY` trên Render | Chép lại đúng mã từ Render → Environment, dán lại địa chỉ có `?key=` |
 | `/mcp` trả lỗi **421 Misdirected Request** | Server chặn địa chỉ lạ (chống DNS rebinding); địa chỉ đang dùng chưa có trong danh sách cho phép | Trên Render tự nhận địa chỉ `.onrender.com`. Dùng tên miền riêng thì thêm biến `MCP_ALLOWED_HOSTS=ten-mien-cua-anh.com` |
 | `/mcp` trả lỗi **403 Invalid Origin** | Trợ lý gọi từ trang web chưa được cho phép | Thêm biến `MCP_ALLOWED_ORIGINS=https://...` (địa chỉ trang của trợ lý) |
 | Trợ lý báo không kết nối được MCP | Dán thiếu `/mcp`, chọn sai kiểu kết nối, hoặc server Render đang ngủ | Dán đủ `.../mcp`, chọn SSE, mở trang `/` cho server thức rồi thử lại |
@@ -170,12 +173,15 @@ Xem nhật ký lỗi: Render → service → tab **Logs**.
 | 4 | Chữ tìm kiếm ghép thẳng vào URL | Gửi qua `params`, tên có dấu cách, `&`, `+` vẫn đúng |
 | 5 | Mỗi lần hỏi xin token mới | Giữ token ~24 giờ, tự xin lại khi hết hạn hoặc bị từ chối |
 | 8 | Phiên bản `mcp` không ghim | Ghim `mcp==1.30.0` (đã chạy thử) |
+| 9 | Trên Render, cổng `/mcp` trả `Invalid Host header` (421) → trợ lý AI không kết nối được | Cho phép địa chỉ `.onrender.com` (vẫn giữ chống DNS rebinding) — 07/12/2026 |
+| 10 | `message_path="/messages"` thiếu `/` cuối → mọi lệnh gửi lên bị chuyển hướng 307, gọi công cụ hỏng | Đổi thành `/messages/` — 07/12/2026 |
+| 6 | Log hiện `AssertionError: Unexpected message` mỗi khi trợ lý ngắt kết nối | Viết lại middleware dạng ASGI thuần — 07/12/2026 |
+| 11 | Server không có mật khẩu: ai biết địa chỉ `/mcp` đều xem được tồn kho, công nợ | Thêm mã khoá `MCP_API_KEY` (mục Bảo mật) — 07/12/2026 |
 
 Còn lại, chưa gấp:
 
 | # | Vấn đề | Ghi chú |
 |---|---|---|
-| 6 | Log hiện `AssertionError: Unexpected message` mỗi khi trợ lý ngắt kết nối | Không ảnh hưởng kết quả; sửa khi viết lại middleware |
 | 7 | Chỉ hỗ trợ kiểu kết nối SSE | Thêm Streamable HTTP khi trợ lý nào đó bỏ SSE |
 | — | Tham số tìm kiếm (mục 3) theo tài liệu KiotViet, chưa thử với tài khoản thật | Sau khi deploy, hỏi thử vài sản phẩm/khách để xác nhận |
 
@@ -190,11 +196,11 @@ Chi tiết từng mẫu xem [`infographic/README.md`](infographic/README.md). Ph
 Cần Python 3.10+ và **ffmpeg** (cho video).
 
 ```bash
-pip install pillow numpy playwright opencv-python-headless qrcode scipy soundfile sherpa-onnx==1.13.8
+python3 -m pip install -r requirements-anh-video.txt
 ```
 
 ```bash
-playwright install chromium
+python3 -m playwright install chromium
 ```
 
 Cài ffmpeg: Ubuntu `sudo apt install ffmpeg`; macOS `brew install ffmpeg`; Windows `winget install ffmpeg`.
@@ -206,24 +212,24 @@ Ghi chú:
 
 ### 2.2. Quy trình cho một sản phẩm
 
-Ví dụ sản phẩm *VAQ Nano Bạc Đồng*. Đặt `S=infographic/scripts` cho gọn:
+Ví dụ sản phẩm *VAQ Nano Bạc Đồng*. Thư mục làm việc để **ngoài repo**, trong `~/AnNhung_xuat/` (repo gọn, và Claude dọn nhánh sau khi gộp PR không làm mất ảnh). Đứng ở thư mục repo, đặt `S` là đường dẫn đầy đủ tới script:
 
 ```bash
-S=infographic/scripts
+S="$(pwd)/infographic/scripts"
 ```
 
 **Bước 1 — Tạo thư mục làm việc** (tải font, logo, chép CSS + các mẫu HTML; mẫu đã có thì không ghi đè):
 
 ```bash
-python3 $S/chuan_bi.py lam/vaq-nano
+python3 $S/chuan_bi.py ~/AnNhung_xuat/vaq-nano
 ```
 
-**Bước 2 — Đặt ảnh sản phẩm** đã tách nền (PNG nền trong, càng to càng tốt, nên ≥ 1500 px) vào `lam/vaq-nano/sp.png`.
+**Bước 2 — Đặt ảnh sản phẩm** đã tách nền (PNG nền trong, càng to càng tốt, nên ≥ 1500 px) vào `~/AnNhung_xuat/vaq-nano/sp.png`.
 
 **Bước 3 — Lấy màu từ bao bì** và điền thẳng vào các mẫu:
 
 ```bash
-python3 $S/lay_mau_bao_bi.py lam/vaq-nano/sp.png --html lam/vaq-nano/mau_*.html
+python3 $S/lay_mau_bao_bi.py ~/AnNhung_xuat/vaq-nano/sp.png --html ~/AnNhung_xuat/vaq-nano/mau_*.html
 ```
 
 Ghi lại `MAU` và `MAU_DAM` in ra để dùng ở bước 4.
@@ -231,7 +237,7 @@ Ghi lại `MAU` và `MAU_DAM` in ra để dùng ở bước 4.
 **Bước 4 — Tạo nền chìm** (con vật + mầm bệnh, thay `--mau`, `--mau-dam` bằng số ở bước 3):
 
 ```bash
-python3 $S/tao_nen_chim.py --vat-nuoi heo,ga --mam-benh vi-khuan,virus --mau "#1E7B3A" --mau-dam "#0F4D22" --font lam/vaq-nano/fonts/NotoEmoji.ttf --out lam/vaq-nano/nen_chim.png
+python3 $S/tao_nen_chim.py --vat-nuoi heo,ga --mam-benh vi-khuan,virus --mau "#1E7B3A" --mau-dam "#0F4D22" --font ~/AnNhung_xuat/vaq-nano/fonts/NotoEmoji.ttf --out ~/AnNhung_xuat/vaq-nano/nen_chim.png
 ```
 
 **Bước 5 — Điền nội dung** vào các chỗ `{{...}}` trong từng file `mau_*.html` (bảng ở mục 2.3). `{{ANH_SAN_PHAM}}` điền `sp.png`.
@@ -239,11 +245,11 @@ python3 $S/tao_nen_chim.py --vat-nuoi heo,ga --mam-benh vi-khuan,virus --mau "#1
 **Bước 6 — Xuất 5 ảnh dọc 9:16** (mặc định 1080 x 1920; thêm `--co 4k` nếu cần 2160 x 3840):
 
 ```bash
-cd lam/vaq-nano
+cd ~/AnNhung_xuat/vaq-nano
 ```
 
 ```bash
-python3 ../../$S/xuat_anh_kiotviet.py mau_infographic.html vaq-nano_1-day-du.jpg
+python3 $S/xuat_anh_kiotviet.py mau_infographic.html vaq-nano_1-day-du.jpg
 ```
 
 Làm tương tự cho `mau_mxh_2_bia.html` → `vaq-nano_2-bia.jpg`, `mau_mxh_3_...` → `_3-...`, `mau_mxh_4_...`, `mau_mxh_5_...`.
@@ -252,21 +258,21 @@ Script tự báo nếu: còn `{{...}}` chưa điền, thiếu ảnh, chữ tràn
 **Bước 7 — Ảnh vuông cho KiotViet** (KiotViet thu mọi ảnh về cạnh dài 600 px, ảnh dọc sẽ nát chữ):
 
 ```bash
-python3 ../../$S/xuat_anh_vuong.py mau_kiotviet_vuong.html vaq-nano_kiotviet --co 600 800 1080
+python3 $S/xuat_anh_vuong.py mau_kiotviet_vuong.html vaq-nano_kiotviet --co 600 800 1080
 ```
 
 **Bước 8 — Video 30 giây** có giọng đọc + phụ đề: viết `kich_ban.json` (mẫu đầy đủ ở đầu file `tao_video_30s.py`), rồi:
 
 ```bash
-python3 ../../$S/tao_video_30s.py kich_ban.json --out vaq-nano_6-video.mp4
+python3 $S/tao_video_30s.py kich_ban.json --out vaq-nano_6-video.mp4
 ```
 
 Ra kèm `vaq-nano_6-video.srt`. Video không có nhạc: chọn nhạc miễn phí bản quyền của nền tảng lúc đăng.
 
 **Tuỳ chọn:**
 
-- Video kiểu cũ ~35 giây: `python3 ../../$S/tao_video.py mau_video.html --out vaq-nano_6-video.mp4`
-- Chèn logo vào một ảnh bất kỳ: `python3 ../../brand/chen_logo.py vao.png ra.png --vi-tri top --ty-le 0.05`
+- Video kiểu cũ ~35 giây: `python3 $S/tao_video.py mau_video.html --out vaq-nano_6-video.mp4`
+- Chèn logo vào một ảnh bất kỳ: `python3 $S/../../brand/chen_logo.py vao.png ra.png --vi-tri top --ty-le 0.05`
 
 **Quy tắc đặt tên file ra:** `<ten-san-pham>_<so>-<loai>.jpg` (chữ thường, không dấu, nối bằng `-`).
 
@@ -300,5 +306,11 @@ Ra kèm `vaq-nano_6-video.srt`. Video không có nhạc: chọn nhạc miễn ph
 ## Bảo mật
 
 - **Không bao giờ** ghi `CLIENT_ID`, `CLIENT_SECRET` vào code hay commit lên GitHub. Chỉ đặt ở biến môi trường (máy tính hoặc Render).
-- Server **không có đăng nhập**: ai biết địa chỉ `/mcp` đều tra được tồn kho và công nợ khách. Giữ kín địa chỉ; nếu lộ, đổi tên service trên Render hoặc tạo lại Client Secret trên KiotViet.
+- Cổng `/mcp` khoá bằng **mã khoá** `MCP_API_KEY`: không có mã thì không tra được tồn kho, công nợ. Cách đặt:
+  1. Tạo mã ngẫu nhiên trên máy Mac: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`.
+  2. Render → service `kiotviet-mcp` → **Environment** → **Add Environment Variable**: Key `MCP_API_KEY`, Value là mã vừa tạo → **Save Changes** (Render tự khởi động lại).
+  3. Sửa địa chỉ trong trợ lý AI thành `.../mcp?key=<MÃ>` (mục 1.5).
+- Chưa đặt `MCP_API_KEY` thì server vẫn mở như trước, log Render báo `CẢNH BÁO: chưa đặt MCP_API_KEY`.
+- Mã khoá cũng là mật khẩu: không gửi qua Zalo/Messenger, không dán vào chat với AI. Nghi lộ thì tạo mã mới, thay trên Render và trong trợ lý.
+- Log Render ghi cả địa chỉ có `?key=`; chỉ tài khoản Render của anh xem được.
 - Lỡ để lộ Client Secret: vào KiotViet → Thiết lập kết nối API → tạo mã mới, cập nhật lại trên Render.

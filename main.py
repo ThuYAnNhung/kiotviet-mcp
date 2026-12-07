@@ -1,11 +1,12 @@
+import hmac
 import os
 import re
 import threading
 import time
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote
 
 import requests
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mcp.server.fastmcp import FastMCP
@@ -26,7 +27,7 @@ ALLOWED_ORIGINS = ["https://claude.ai", "https://gemini.google.com"] + _ds_env("
 mcp = FastMCP(
     "KiotViet-MCP",
     sse_path="/mcp",
-    message_path="/messages",
+    message_path="/messages/",  # phải có "/" cuối, thiếu thì mọi lệnh gửi lên bị chuyển hướng 307
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=ALLOWED_HOSTS,
@@ -197,32 +198,80 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 3. Phản hồi 200 OK cho Health Check và OAuth Check của Spark
-@app.api_route("/", methods=["GET", "HEAD"])
-async def health_check():
-    return JSONResponse(content={"status": "ok", "message": "KiotViet MCP Server is running"}, status_code=200)
+# 3. Mã khoá truy cập (MCP_API_KEY)
+# Đặt biến MCP_API_KEY trên Render → Environment. Khi đã đặt, muốn mở cổng /mcp phải kèm đúng mã, theo 1 trong 3 cách:
+#   - Trong địa chỉ:   https://kiotviet-mcp.onrender.com/mcp?key=<MÃ>        (Gemini Spark, claude.ai: chỉ dán địa chỉ)
+#   - Trong đường dẫn: https://kiotviet-mcp.onrender.com/k/<MÃ>/mcp          (dự phòng, nếu trợ lý cắt mất phần ?key=)
+#   - Trong header:    Authorization: Bearer <MÃ>  hoặc  X-API-Key: <MÃ>      (Claude Code, Gemini CLI)
+# Chưa đặt MCP_API_KEY thì server vẫn mở như cũ (log sẽ cảnh báo).
+# Chỉ cần khoá cổng /mcp: lệnh gửi lên /messages/ phải kèm session_id ngẫu nhiên mà chỉ người đã mở /mcp mới biết.
+MCP_API_KEY = os.getenv("MCP_API_KEY", "").strip()
+if not MCP_API_KEY:
+    print("CẢNH BÁO: chưa đặt MCP_API_KEY — ai biết địa chỉ /mcp đều tra được tồn kho và công nợ.")
 
-@app.api_route("/.well-known/oauth-protected-resource", methods=["GET", "HEAD"])
-@app.api_route("/.well-known/oauth-protected-resource/mcp", methods=["GET", "HEAD"])
-async def oauth_dummy():
-    return JSONResponse(content={"status": "ok"}, status_code=200)
 
-# 4. Xử lý phản hồi 200 OK cho tất cả lượt kiểm tra (POST/HEAD/OPTIONS) tại /mcp
-@app.middleware("http")
-async def handle_mcp_probes(request: Request, call_next):
-    path = request.url.path.rstrip("/")
-    method = request.method
-    
-    if path in ["/mcp", "/sse"]:
-        if method in ["HEAD", "OPTIONS", "POST"]:
-            accept = request.headers.get("accept", "")
-            if "text/event-stream" not in accept:
-                return JSONResponse(
-                    content={"status": "ok", "service": "KiotViet MCP Server", "transport": "sse"},
-                    status_code=200
-                )
+def _dung_ma(ma: str) -> bool:
+    return bool(MCP_API_KEY) and hmac.compare_digest(ma.encode(), MCP_API_KEY.encode())
 
-    return await call_next(request)
+
+def _lay_ma(scope) -> str:
+    headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in (scope.get("headers") or [])}
+    auth = headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    if headers.get("x-api-key"):
+        return headers["x-api-key"].strip()
+    qs = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+    return (qs.get("key") or [""])[0].strip()
+
+
+async def _tra_json(scope, receive, send, noi_dung: dict, ma_http: int = 200):
+    await JSONResponse(content=noi_dung, status_code=ma_http)(scope, receive, send)
+
+
+# 4. Lớp gác cổng, viết dạng ASGI thuần (không dùng @app.middleware("http"): kiểu cũ bọc luồng SSE
+# và làm log báo "AssertionError: Unexpected message" mỗi khi trợ lý ngắt kết nối).
+class GacCongMCP:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        path = scope["path"]
+        method = scope["method"]
+
+        # Kiểm tra sống (Render health check)
+        if path == "/" and method in ("GET", "HEAD"):
+            return await _tra_json(scope, receive, send, {"status": "ok", "message": "KiotViet MCP Server is running"})
+
+        # Gemini Spark dò OAuth: trả lời giả (server không dùng OAuth, dùng mã khoá)
+        if path.startswith("/.well-known/oauth-protected-resource") and method in ("GET", "HEAD"):
+            return await _tra_json(scope, receive, send, {"status": "ok"})
+
+        # Kiểu /k/<MÃ>/mcp → kiểm mã rồi bỏ phần /k/<MÃ> đi
+        da_co_ma = False
+        if path.startswith("/k/"):
+            phan = path.split("/", 3)  # ["", "k", "<MÃ>", "mcp..."]
+            if len(phan) < 4 or not _dung_ma(phan[2]):
+                return await _tra_json(scope, receive, send, {"error": "Sai mã khoá"}, 403)
+            path = "/" + phan[3]
+            scope = dict(scope, path=path, raw_path=path.encode())
+            da_co_ma = True
+
+        if path.rstrip("/") in ("/mcp", "/sse"):
+            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in (scope.get("headers") or [])}
+            # Trợ lý gõ thử cổng (HEAD/OPTIONS/POST không mở luồng SSE): trả 200, không lộ dữ liệu
+            if method in ("HEAD", "OPTIONS", "POST") and "text/event-stream" not in headers.get("accept", ""):
+                return await _tra_json(scope, receive, send, {"status": "ok", "service": "KiotViet MCP Server", "transport": "sse"})
+            if MCP_API_KEY and not (da_co_ma or _dung_ma(_lay_ma(scope))):
+                return await _tra_json(scope, receive, send, {"error": "Thiếu hoặc sai mã khoá (MCP_API_KEY)"}, 403)
+
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(GacCongMCP)
 
 # 5. Tích hợp MCP SSE
 mcp_sse_app = mcp.sse_app()

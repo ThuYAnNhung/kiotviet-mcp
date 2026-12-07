@@ -1,1 +1,18 @@
+# Python
 __pycache__/
+*.pyc
+.venv/
+venv/
+
+# Mã bí mật — không bao giờ đưa lên GitHub
+.env
+.env.*
+
+# Thư mục làm việc ảnh/video (nên để ngoài repo: ~/AnNhung_xuat)
+lam/
+
+# Mac
+.DS_Store
+
+# Cài đặt Claude riêng từng máy
+.claude/settings.local.json
