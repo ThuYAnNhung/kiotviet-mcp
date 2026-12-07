@@ -47,7 +47,7 @@ Sổ tay vận hành: https://claude.ai/artifact/W249DqdJvof5fhdWBLiaY4 (mục 6
 ## Còn chờ anh
 - Web thuyannhung.com: trang Phương thức thanh toán còn chữ mẫu tài khoản ngân hàng; trang Vận chuyển hiện mã HTML thô.
 - Mật khẩu ứng dụng Gmail đã lộ trong chat: thu hồi, tạo mới, chạy `bash agent/mac/nhap_gmail.sh`.
-- Trên Mac có 2 tệp sửa dở chưa đẩy lên GitHub (07/12): agent/modules/dieu_khien.py, tests/test_gmail.py. Xem lại và đẩy lên nhánh.
+- ✅ XONG 07/12: 2 tệp sửa dở trên Mac (dieu_khien.py: thư báo cáo [An Nhung] bỏ qua im lặng; test_gmail.py) đã lên nhánh (ebecfdc), Mac đã gộp và khởi động lại agent. Thêm tests/conftest.py (chặn kiểm thử gửi thư thật). Anh chốt: thư anh trả lời vào báo cáo tự động → agent bỏ qua, không ghi nhận.
 
 ## Tác vụ định kỳ trên đám mây (chạy gói Claude, khoảng 0h để không ăn khung 5 giờ ban ngày)
 - 0h23 hằng ngày Cảnh báo dịch; 0h37 thứ Ba Hiệu quả nhắn khách; 0h37 thứ Năm Khách giảm sản lượng; 0h29 thứ Sáu Khuyến mãi + cập nhật trang ưu đãi https://claude.ai/artifact/GzuNktbYrZkTwbDDnRvwym (km.json, `duyet:false` chờ anh); 0h41 thứ Bảy Đề xuất đặt hàng NCC.
