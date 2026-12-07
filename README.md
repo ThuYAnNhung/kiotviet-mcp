@@ -1,11 +1,12 @@
 # kiotviet-mcp — Bộ công cụ An Nhung
 
-Repo này có 2 phần độc lập:
+Repo này có 3 phần độc lập:
 
 | Phần | Thư mục / file | Dùng để làm gì |
 |---|---|---|
 | **1. MCP Server KiotViet** | `main.py`, `requirements.txt` | Cho trợ lý AI (Gemini Spark, Claude…) tra **tồn kho, giá bán** và **công nợ khách hàng** trên KiotViet |
 | **2. Ảnh & video sản phẩm** | `infographic/`, `brand/` | Dựng bộ ảnh infographic 9:16, ảnh vuông KiotViet, video 30 giây có giọng đọc cho từng sản phẩm thú y |
+| **3. Báo cáo đêm bằng code** | `apps-script/bao-cao-dem/` | Google Apps Script gửi email lời lỗ, tồn kho + cận date, giá vốn thực, khách giảm, đặt hàng NCC mỗi đêm. Cài đặt: xem [README riêng](apps-script/bao-cao-dem/README.md) |
 
 Mục lục:
 
