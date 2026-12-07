@@ -45,9 +45,8 @@ Quy tắc kho, lô "gửi công ty", cận date: xem [`CLAUDE.md`](CLAUDE.md).
 | Đường dẫn | Ý nghĩa |
 |---|---|
 | `/` | Kiểm tra server còn sống (trả `{"status": "ok"}`) |
-| `/mcp` | Cổng MCP, kiểu kết nối **SSE** — dán địa chỉ này vào trợ lý AI |
+| `/mcp` | Cổng MCP — dán địa chỉ này vào trợ lý AI. Nhận cả **Streamable HTTP** (chuẩn mới, Claude.ai dùng) và **SSE** (kiểu cũ) |
 | `/messages` | Server tự dùng, không cần đụng tới |
-| `/.well-known/oauth-protected-resource` | Trả lời giả cho bước kiểm tra OAuth của Gemini Spark (server **không** có đăng nhập) |
 
 ### 1.2. Lấy mã kết nối KiotViet
 
@@ -135,7 +134,7 @@ Mỗi lần push code mới lên nhánh `main`, Render tự cập nhật.
 
 ### 1.5. Kết nối với trợ lý AI
 
-Địa chỉ MCP luôn là: **`https://<địa-chỉ-server>/mcp`**, kiểu kết nối **SSE**, **không** cần đăng nhập/OAuth.
+Địa chỉ MCP: **`https://kiotviet-mcp.onrender.com/mcp`**, **không** cần đăng nhập (chọn *No sign-in* / *Không yêu cầu đăng nhập*).
 
 - **Gemini Spark**: thêm MCP server / connector mới, dán địa chỉ trên.
 - **Claude Desktop / claude.ai**: Settings → Connectors → Add custom connector → dán địa chỉ trên.
