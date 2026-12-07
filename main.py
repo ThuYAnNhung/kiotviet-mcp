@@ -2,6 +2,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from urllib.parse import quote
 
 import requests
@@ -106,6 +107,16 @@ def so(x) -> str:
 SO_SP_TOI_DA = 10  # số mã tối đa trả về một lần tra tồn
 
 
+def _chuan(s: str) -> str:
+    """Chữ thường, bỏ dấu tiếng Việt để so khớp."""
+    s = unicodedata.normalize("NFD", (s or "").replace("đ", "d").replace("Đ", "D"))
+    return "".join(c for c in s if unicodedata.category(c) != "Mn").lower()
+
+
+def _cac_tu(s: str) -> list[str]:
+    return [t for t in re.split(r"[^0-9a-z.%]+", _chuan(s)) if t]
+
+
 def _tong_ton(item: dict) -> float:
     return sum((k.get("onHand") or 0) for k in item.get("inventories") or [])
 
@@ -147,8 +158,15 @@ def tra_cuu_ton_kho(ten_hoac_ma_san_pham: str, tach_kho: bool = False) -> str:
         # Lấy rộng (một từ khóa có thể khớp vài chục mã), rồi đưa mã CÒN HÀNG lên trước:
         # KiotViet xếp theo tên nên 5 mã đầu có thể đều hết hàng dù kho còn mã khác.
         data = (goi_api("/products", {"name": tu_khoa, "includeInventory": "true", "pageSize": 50}) or {}).get("data") or []
-        if not data:
-            # không khớp tên thì thử tìm đúng theo mã hàng
+        tu = _cac_tu(tu_khoa)
+        if not data and len(tu) > 1:
+            # "bio ivermectin 100" không khớp liền với "Bio ivermectin - 100gr": tìm theo chữ dài nhất,
+            # rồi giữ mã có đủ mọi chữ
+            hat = max((t for t in tu if not t.isdigit()), key=len, default=tu[0])
+            rong = (goi_api("/products", {"name": hat, "includeInventory": "true", "pageSize": 100}) or {}).get("data") or []
+            data = [i for i in rong if all(t in _chuan(i.get("fullName") or i.get("name") or "") for t in tu)]
+        if not data and not re.search(r"\s", tu_khoa):
+            # không khớp tên thì thử tìm đúng theo mã hàng (mã không có dấu cách; KiotViet báo lỗi 420 nếu có)
             sp = goi_api(f"/products/code/{quote(tu_khoa, safe='')}")
             if sp:
                 if not sp.get("inventories") and sp.get("id"):

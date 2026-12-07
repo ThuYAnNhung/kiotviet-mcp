@@ -3,6 +3,7 @@ import html
 import logging
 import re
 import time
+import unicodedata
 
 import requests
 
@@ -79,7 +80,23 @@ def _rut_gon_sp(item: dict) -> dict:
 def tim_san_pham(tu_khoa: str, so_luong: int = 5) -> list[dict]:
     # KiotViet tìm theo tên bằng tham số "name" (tham số "kw" bị bỏ qua, trả về hàng bất kỳ)
     data = _get("/products", {"name": tu_khoa, "pageSize": so_luong, "includeInventory": "true"})
-    return [_rut_gon_sp(i) for i in data.get("data", [])]
+    ds = data.get("data") or []
+    tu = _cac_tu(tu_khoa)
+    if not ds and len(tu) > 1:
+        # "bio ivermectin 100" không khớp liền với "Bio ivermectin - 100gr": tìm theo chữ dài nhất, lọc đủ chữ
+        hat = max((t for t in tu if not t.isdigit()), key=len, default=tu[0])
+        rong = _get("/products", {"name": hat, "pageSize": 100, "includeInventory": "true"}).get("data") or []
+        ds = [i for i in rong if all(t in _chuan(i.get("fullName") or i.get("name") or "") for t in tu)][:so_luong]
+    return [_rut_gon_sp(i) for i in ds]
+
+
+def _chuan(s: str) -> str:
+    s = unicodedata.normalize("NFD", (s or "").replace("đ", "d").replace("Đ", "D"))
+    return "".join(c for c in s if unicodedata.category(c) != "Mn").lower()
+
+
+def _cac_tu(s: str) -> list[str]:
+    return [t for t in re.split(r"[^0-9a-z.%]+", _chuan(s)) if t]
 
 
 def danh_sach_san_pham(so_luong: int = 100, vi_tri: int = 0) -> list[dict]:
