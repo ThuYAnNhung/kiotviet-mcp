@@ -1,4 +1,6 @@
+import functools
 import os
+from concurrent.futures import ThreadPoolExecutor
 import re
 import threading
 import time
@@ -6,6 +8,7 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
+import anyio
 import requests
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -98,6 +101,17 @@ def goi_api(duong_dan: str, params: dict | None = None):
             raise LoiKiotViet(f"Lỗi gọi KiotViet API (Mã: {res.status_code})")
         return res.json()
     raise LoiKiotViet("KiotViet từ chối xác thực (kiểm tra KIOTVIET_RETAILER).")
+
+
+def cong_cu(fn):
+    """Đăng ký công cụ MCP, chạy ở luồng riêng: gọi KiotViet lâu cũng không chặn server
+    (nếu chặn, Render tưởng server chết và khởi động lại -> 502)."""
+    @functools.wraps(fn)
+    async def chay(*args, **kwargs):
+        return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs))
+
+    mcp.add_tool(chay, name=fn.__name__, description=fn.__doc__)
+    return fn
 
 
 def so(x) -> str:
@@ -242,7 +256,7 @@ def xep_hang(ds: list[dict]) -> list[tuple[dict, dict]]:
     return sorted(cap, key=lambda c: -c[1]["ban_duoc"])
 
 
-@mcp.tool()
+@cong_cu
 def tra_cuu_ton_kho(ten_hoac_ma_san_pham: str, tach_kho: bool = False) -> str:
     """Tra cứu tồn kho, giá bán, lô và hạn dùng sản phẩm trên KiotViet theo tên hoặc mã sản phẩm.
     Kết quả xếp hàng TỒN NHIỀU NHẤT lên đầu, đánh dấu ⚠️ hàng CẬN DATE (còn hạn dưới 6 tháng) để ưu tiên đẩy.
@@ -287,7 +301,7 @@ def tim_khach(tu_khoa: str) -> list[dict]:
     return []
 
 
-@mcp.tool()
+@cong_cu
 def kiem_tra_cong_no_khach_hang(ten_hoac_sdt: str) -> str:
     """Tra cứu dư nợ công nợ khách hàng hoặc đại lý trên KiotViet theo tên, số điện thoại hoặc mã khách."""
     tu_khoa = (ten_hoac_sdt or "").strip()
@@ -317,12 +331,28 @@ _sp_cache: dict = {}
 
 def lay_sp_theo_ma(ma: str):
     if ma not in _sp_cache:
-        _sp_cache[ma] = goi_api(f"/products/code/{quote(ma, safe='')}")
+        try:
+            _sp_cache[ma] = goi_api(f"/products/code/{quote(ma, safe='')}")
+        except Exception:
+            return None
     return _sp_cache[ma]
 
 
+_ls_cache: dict = {}
+
+
 def lich_su_mua(khach: dict, so_thang: int) -> dict:
-    """{mã hàng: {ten, so_luong, so_lan}} từ hóa đơn (bỏ hóa đơn huỷ) trong so_thang tháng gần đây."""
+    """{mã hàng: {ten, so_luong, so_lan}} từ hóa đơn (bỏ hóa đơn huỷ) trong so_thang tháng gần đây.
+    Nhớ kết quả 30 phút để hỏi tiếp cùng khách cho nhanh."""
+    khoa = (khach.get("id"), so_thang)
+    if khoa in _ls_cache and time.time() - _ls_cache[khoa][0] < 1800:
+        return _ls_cache[khoa][1]
+    mua = _lich_su_mua(khach, so_thang)
+    _ls_cache[khoa] = (time.time(), mua)
+    return mua
+
+
+def _lich_su_mua(khach: dict, so_thang: int) -> dict:
     tu_ngay = (date.today() - timedelta(days=30 * so_thang)).isoformat()
     params = {"customerIds": khach.get("id"), "customerCode": khach.get("code"), "fromPurchaseDate": tu_ngay,
               "orderBy": "purchaseDate", "orderDirection": "Desc", "pageSize": 100}
@@ -355,7 +385,7 @@ def trung_vi(xs: list[float]) -> float | None:
     return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
 
 
-@mcp.tool()
+@cong_cu
 def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12) -> str:
     """Gợi ý hàng để tư vấn/chào bán cho MỘT KHÁCH cụ thể, theo PHÂN KHÚC GIÁ khách hay mua.
 
@@ -382,12 +412,13 @@ def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12)
                 f"[{c.get('code')}] {c.get('name')}" for c in ds_khach[1:]) + " – gõ SĐT/mã để chọn đúng.)")
 
         mua = lich_su_mua(khach, so_thang)
-        # giá + nhóm hàng của các mặt hàng khách đã mua (tối đa 40 mặt hàng mua nhiều nhất)
-        hay_mua = sorted(mua.items(), key=lambda kv: -kv[1]["so_lan"])[:40]
+        # giá + nhóm hàng của các mặt hàng khách đã mua (tối đa 30 mặt hàng mua nhiều nhất, tra song song)
+        hay_mua = sorted(mua.items(), key=lambda kv: -kv[1]["so_lan"])[:30]
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            ds_sp = list(ex.map(lambda kv: lay_sp_theo_ma(kv[0]), hay_mua))
         gia_theo_nhom: dict = {}
         nhom_hay_mua: dict = {}
-        for ma, m in hay_mua:
-            sp = lay_sp_theo_ma(ma)
+        for (ma, m), sp in zip(hay_mua, ds_sp):
             if not sp:
                 continue
             nhom = sp.get("categoryName") or "Khác"
@@ -409,10 +440,10 @@ def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12)
             ung_vien = tim_san_pham(nhu_cau.strip(), 100)
         else:
             ung_vien = []
-            for nhom, info in sorted(nhom_hay_mua.items(), key=lambda kv: -kv[1]["so_lan"])[:3]:
+            for nhom, info in sorted(nhom_hay_mua.items(), key=lambda kv: -kv[1]["so_lan"])[:2]:
                 if info["id"]:
                     ung_vien += (goi_api("/products", {"categoryId": info["id"], "includeInventory": "true",
-                                                       "includeBatchExpires": "true", "pageSize": 100}) or {}
+                                                       "includeBatchExpires": "true", "pageSize": 50}) or {}
                                  ).get("data") or []
             if not ung_vien:
                 return "\n".join(dau + ["Hãy cho biết khách đang cần loại hàng gì (nhu_cau) để em gợi ý."])
