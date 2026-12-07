@@ -335,6 +335,7 @@ def kiem_tra_cong_no_khach_hang(ten_hoac_sdt: str) -> str:
 
 
 # ---- Gợi ý hàng theo phân khúc giá của khách ----
+SO_LAN_MUA_VUA_GIA = 2  # anh An chốt 07/12/2026: mua từ 2 lần trở lên luôn tính vừa phân khúc
 _sp_cache: dict = {}
 
 
@@ -374,13 +375,16 @@ def _lich_su_mua(khach: dict, so_thang: int) -> dict:
                 continue
             if hd.get("status") == 2:  # 2 = đã huỷ
                 continue
+            da_dem = set()  # so_lan = số HÓA ĐƠN có món đó (1 hóa đơn nhiều dòng cùng món vẫn tính 1 lần)
             for ct in hd.get("invoiceDetails") or []:
                 ma = ct.get("productCode")
                 if not ma:
                     continue
                 m = mua.setdefault(ma, {"ten": ct.get("productName"), "so_luong": 0, "so_lan": 0})
                 m["so_luong"] += ct.get("quantity") or 0
-                m["so_lan"] += 1
+                if ma not in da_dem:
+                    da_dem.add(ma)
+                    m["so_lan"] += 1
         if len(data) < 100:
             break
     return mua
@@ -403,7 +407,8 @@ def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12)
              theo các nhóm hàng khách đã mua.
     so_thang: xem lịch sử mua trong bao nhiêu tháng gần đây (mặc định 12).
 
-    Cách xếp: (1) hàng VỪA PHÂN KHÚC GIÁ của khách (giá bán ~0,65–1,4 lần mức giá khách hay mua cùng nhóm),
+    Cách xếp: (1) hàng VỪA PHÂN KHÚC GIÁ của khách (giá bán ~0,65–1,4 lần mức giá khách hay mua cùng nhóm,
+    hoặc món khách đã mua từ 2 lần trở lên),
     (2) trong đó hàng TỒN BÁN ĐƯỢC NHIỀU NHẤT lên đầu; hàng ⚠️ CẬN DATE (còn hạn dưới 6 tháng) được nêu riêng
     để ưu tiên đẩy. Bỏ hàng hết tồn.
     """
@@ -465,7 +470,9 @@ def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12)
             nhom = sp.get("categoryName") or "Khác"
             moc = muc_gia.get(nhom) or tat_ca_gia
             gia = sp.get("basePrice") or 0
-            vua_gia = bool(moc) and 0.65 * moc <= gia <= 1.4 * moc
+            # món khách đã mua từ 2 lần trở lên = khách đã chịu mức giá đó → luôn tính vừa phân khúc
+            mua_lai = (mua.get(sp.get("code")) or {}).get("so_lan", 0) >= SO_LAN_MUA_VUA_GIA
+            vua_gia = mua_lai or (bool(moc) and 0.65 * moc <= gia <= 1.4 * moc)
             ket_qua.append((sp, t, vua_gia, moc, sp.get("code") in mua))
         if not ket_qua:
             return "\n".join(dau + [f"Không có hàng còn tồn khớp '{nhu_cau}'."])
