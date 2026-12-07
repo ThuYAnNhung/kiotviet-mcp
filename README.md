@@ -35,7 +35,7 @@ MCP (Model Context Protocol) là chuẩn để trợ lý AI gọi được công
 
 | Công cụ | Hỏi trợ lý kiểu | Trả về |
 |---|---|---|
-| `tra_cuu_ton_kho(ten_hoac_ma_san_pham, tach_kho)` | Bán hàng: "Nano Bạc còn không, giá bao nhiêu?" → **tồn tổng**. Kho / đặt hàng NCC / lên đơn khách / nhập hàng: "Kho 21 còn bao nhiêu Nano Bạc?" → **tồn từng kho** + số khách đã đặt | Tối đa 5 sản phẩm: mã, tên, tồn, giá bán |
+| `tra_cuu_ton_kho(ten_hoac_ma_san_pham, tach_kho)` | Bán hàng: "Nano Bạc còn không, giá bao nhiêu?" → **tồn tổng**. Kho / đặt hàng NCC / lên đơn khách / nhập hàng: "Kho 21 còn bao nhiêu Nano Bạc?" → **tồn từng kho** + số khách đã đặt | Tối đa 10 sản phẩm, mã còn hàng xếp trước: mã, tên, tồn, giá bán |
 | `kiem_tra_cong_no_khach_hang(ten_hoac_sdt)` | "Đại lý Hùng còn nợ bao nhiêu?" | Tối đa 5 khách: mã, tên, SĐT, công nợ |
 
 Đường dẫn của server:

@@ -103,6 +103,13 @@ def so(x) -> str:
     return f"{x:,.0f}" if float(x).is_integer() else f"{x:,.2f}"
 
 
+SO_SP_TOI_DA = 10  # số mã tối đa trả về một lần tra tồn
+
+
+def _tong_ton(item: dict) -> float:
+    return sum((k.get("onHand") or 0) for k in item.get("inventories") or [])
+
+
 def dinh_dang_san_pham(item: dict, tach_kho: bool = False) -> str:
     ten = item.get("fullName") or item.get("name")
     ma = item.get("code")
@@ -137,7 +144,9 @@ def tra_cuu_ton_kho(ten_hoac_ma_san_pham: str, tach_kho: bool = False) -> str:
     if not tu_khoa:
         return "Vui lòng nhập tên hoặc mã sản phẩm."
     try:
-        data = (goi_api("/products", {"name": tu_khoa, "includeInventory": "true", "pageSize": 5}) or {}).get("data") or []
+        # Lấy rộng (một từ khóa có thể khớp vài chục mã), rồi đưa mã CÒN HÀNG lên trước:
+        # KiotViet xếp theo tên nên 5 mã đầu có thể đều hết hàng dù kho còn mã khác.
+        data = (goi_api("/products", {"name": tu_khoa, "includeInventory": "true", "pageSize": 50}) or {}).get("data") or []
         if not data:
             # không khớp tên thì thử tìm đúng theo mã hàng
             sp = goi_api(f"/products/code/{quote(tu_khoa, safe='')}")
@@ -147,7 +156,13 @@ def tra_cuu_ton_kho(ten_hoac_ma_san_pham: str, tach_kho: bool = False) -> str:
                 data = [sp]
         if not data:
             return f"Không tìm thấy sản phẩm '{tu_khoa}'."
-        return "\n".join(dinh_dang_san_pham(item, tach_kho) for item in data)
+        data = sorted(data, key=lambda i: -_tong_ton(i))
+        hien = data[:SO_SP_TOI_DA]
+        ket_qua = "\n".join(dinh_dang_san_pham(item, tach_kho) for item in hien)
+        con_lai = len(data) - len(hien)
+        if con_lai > 0:
+            ket_qua += f"\n(Còn {con_lai} mã khác khớp '{tu_khoa}', tồn thấp hơn; hỏi tên cụ thể hơn để xem.)"
+        return ket_qua
     except LoiKiotViet as e:
         return f"Lỗi: {e}"
     except Exception as e:
