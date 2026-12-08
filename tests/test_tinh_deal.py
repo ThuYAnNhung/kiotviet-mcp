@@ -168,3 +168,11 @@ def test_tinh_deal_danh_dau_khach_mua_trong_40_ngay(monkeypatch):
                                                                     "lan_cuoi": gan, "gia_min": 95000}})
     out = main.tinh_deal_don_hang("SP1, 10", ma_khach="KH9")
     assert "KHÔNG tư vấn" in out and "giá đơn 95.000" in out
+
+
+def test_deal3_phai_re_hon_gia_cu_cua_khach():
+    # Cảm Cúm Cô Mỹ 08/12/2026: giá cũ 13.300 < sỉ 14.350; net 35% từ chung 20.500 = 13.325 > giá cũ -> không đạt
+    sp_ = {"code": "SP000863", "name": "Á CHÂU CẢM CÚM", "basePrice": 20500, "priceBooks": _bg(14350),
+           "inventories": [{"branchName": "Tô Hiệu", "cost": 10790, "onHand": 2239}]}
+    r = main.tinh_deal_mot_mon(sp_, 30, gia_ban=13300, ban90={"SP000863": 0}, ds_ho=[sp_])
+    assert r["deal3"]["dat"] is False
