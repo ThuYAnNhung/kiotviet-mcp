@@ -64,3 +64,16 @@ def test_gia_ban_cua_don(monkeypatch):
     r = main.tinh_deal_mot_mon(sp(70000, 100000, 130000, 10), 10, gia_ban=110000)
     assert r["si"] == 110000 and r["si_bang"] == 100000
     assert abs(r["deal1"][0]["loi_truoc"] - 400000) < 1e-6 if r["deal1"] else True
+
+
+def test_ton_nhieu_theo_ban_90_ngay(monkeypatch):
+    monkeypatch.setattr(main, "gia_si_le", lambda s: (100000.0, 130000.0))
+    # tồn 50 > bán 90 ngày 20 -> tồn nhiều dù dưới mốc 100
+    r = main.tinh_deal_mot_mon(sp(70000, 100000, 130000, 50), 5, ban90={"SP1": 20})
+    assert r["deal3"] is not None
+    # tồn 500 nhưng bán 90 ngày 800 -> không phải tồn nhiều
+    r2 = main.tinh_deal_mot_mon(sp(70000, 100000, 130000, 500), 5, ban90={"SP1": 800})
+    assert r2["deal3"] is None
+    # không lấy được số bán -> dùng mốc dự phòng 100
+    r3 = main.tinh_deal_mot_mon(sp(70000, 100000, 130000, 500), 5, ban90=None)
+    assert r3["deal3"] is not None

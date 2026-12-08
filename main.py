@@ -1047,10 +1047,47 @@ TRA_LOI_KIEM_TRA = {"status": "ok", "service": "KiotViet MCP Server", "transport
 LOI_TOI_THIEU_SI = 8.0     # % lời tối thiểu trên giá vốn khi tính theo giá sỉ (anh An chốt 07/12/2026)
 HE_SO_LOI_DEAL1 = 1.25     # deal 1: lợi nhuận sau deal phải >= 1,25 lần trước deal
 CK_DEAL3 = 0.35            # deal 3: net 35% từ giá bảng (giá lẻ/giá chung)
-TON_NHIEU = 100            # tồn bán được từ mức này (đơn vị tính) coi là "tồn nhiều" cho deal 3
+TON_NHIEU = 100            # mốc dự phòng khi chưa lấy được số bán 90 ngày (tồn nhiều = tồn > bán 90 ngày)
 
 
-def tinh_deal_mot_mon(sp: dict, so_luong: float, gia_ban: float | None = None) -> dict:
+_ban90_cache: dict = {}
+
+
+def ban_90_ngay() -> dict | None:
+    """{mã hàng: số lượng bán 90 ngày qua} từ hóa đơn (bỏ hóa đơn huỷ). Nhớ 6 giờ để đỡ tốn lượt API
+    (KiotViet giới hạn GET 5.000 lượt/giờ; 90 ngày khoảng vài chục trang). Lỗi thì trả None."""
+    if "kq" in _ban90_cache and time.time() - _ban90_cache["luc"] < 6 * 3600:
+        return _ban90_cache["kq"]
+    tu = (date.today() - timedelta(days=90)).isoformat()
+    params = {"fromPurchaseDate": tu, "orderBy": "purchaseDate", "orderDirection": "Desc", "pageSize": 100}
+    kq: dict = {}
+    try:
+        for trang in range(150):  # tối đa 15.000 hóa đơn
+            data = (goi_api("/invoices", {**params, "currentItem": trang * 100}) or {}).get("data") or []
+            for hd in data:
+                if hd.get("status") == HD_HUY:
+                    continue
+                for ct in hd.get("invoiceDetails") or []:
+                    if ct.get("productCode"):
+                        kq[ct["productCode"]] = kq.get(ct["productCode"], 0) + (ct.get("quantity") or 0)
+            if len(data) < 100:
+                break
+    except LoiKiotViet:
+        return None
+    _ban90_cache.update(kq=kq, luc=time.time())
+    return kq
+
+
+def la_ton_nhieu(ma: str, ton: float, ban90: dict | None) -> tuple[bool, str]:
+    """Hàng tồn nhiều (skill lên đơn): tồn bán được > lượng bán 90 ngày. Không lấy được số bán thì dùng mốc cũ."""
+    if ban90 is None:
+        return ton >= TON_NHIEU, f"tồn {ton:g} (chưa lấy được số bán 90 ngày, tạm dùng mốc {TON_NHIEU})"
+    ban = ban90.get(ma, 0)
+    return ton > ban and ton > 0, f"tồn {ton:g} so với bán 90 ngày {ban:g}"
+
+
+def tinh_deal_mot_mon(sp: dict, so_luong: float, gia_ban: float | None = None,
+                      ban90: dict | None = None) -> dict:
     """Tính deal 1 và deal 3 cho một món. Trả dict chứa số liệu thô (không làm tròn tiền).
     gia_ban: giá thực của đơn (giá cũ của khách); bỏ trống thì dùng giá sỉ."""
     von, _ = gia_von(sp)
@@ -1091,12 +1128,13 @@ def tinh_deal_mot_mon(sp: dict, so_luong: float, gia_ban: float | None = None) -
                             "tang_so_luong": n / so_luong if so_luong else 0})
     kq["deal1"].sort(key=lambda d: d["mua"])
     # Deal 3: hàng tồn nhiều → net 35% từ giá bảng; chỉ giữ khi vẫn lời >= 8% trên giá vốn
-    if t["ban_duoc"] >= TON_NHIEU:
+    ton_nhieu, ly_do_ton = la_ton_nhieu(sp.get("code", ""), t["ban_duoc"], ban90)
+    if ton_nhieu:
         goc = le or si
         net = goc * (1 - CK_DEAL3)
         loi_pt = (net - von) / von * 100
         re_hon_si = not si_bang or net < si_bang   # net 35% phải rẻ hơn giá sỉ mới có lợi cho khách sỉ
-        kq["deal3"] = {"gia_bang": goc, "gia_net": net, "loi_pt": loi_pt, "re_hon_si": re_hon_si,
+        kq["deal3"] = {"gia_bang": goc, "gia_net": net, "loi_pt": loi_pt, "re_hon_si": re_hon_si, "ly_do": ly_do_ton,
                        "dat": loi_pt >= LOI_TOI_THIEU_SI and re_hon_si}
     return kq
 
@@ -1114,12 +1152,13 @@ def tinh_deal_don_hang(danh_sach_hang: str) -> str:
     - Deal 1 (tăng số lượng): thử tặng 5%/8% hàng hoặc giảm 3%/5% giá trên GIÁ SỈ; chỉ giữ phương án có lời tối thiểu
       8% trên giá vốn (đã gồm hàng tặng, hàng tặng làm tròn xuống số nguyên) và lợi nhuận sau deal >= 1,25 lần
       trước deal; báo số lượng khách cần mua và giá net.
-    - Deal 3 (hàng tồn nhiều): net 35% từ giá lẻ; chỉ đạt khi rẻ hơn giá sỉ và còn lời >= 8% trên giá vốn.
+    - Deal 3 (hàng tồn nhiều = tồn bán được > lượng bán 90 ngày): net 35% từ giá lẻ; chỉ đạt khi rẻ hơn giá sỉ và còn lời >= 8% trên giá vốn.
     Kết quả có giá vốn và lời để anh cân đối: CHỈ để anh xem, không gửi khách."""
     dong = [x.strip() for x in re.split(r"[\n;]+", danh_sach_hang or "") if x.strip()][:15]
     if not dong:
         return "Vui lòng nhập danh sách: MÃ, SỐ LƯỢNG (mỗi món một dòng)."
     kq = []
+    ban90 = ban_90_ngay()
     for d in dong:
         phan = [x.strip() for x in d.split(",")]
         ma = phan[0]
@@ -1140,7 +1179,7 @@ def tinh_deal_don_hang(danh_sach_hang: str) -> str:
             if not sp:
                 kq.append(f"? {ma}: không tìm thấy")
                 continue
-            r = tinh_deal_mot_mon(sp, so_luong, gia_ban)
+            r = tinh_deal_mot_mon(sp, so_luong, gia_ban, ban90)
         except LoiKiotViet as e:
             kq.append(f"? {ma}: Lỗi {e}")
             continue
@@ -1155,7 +1194,7 @@ def tinh_deal_don_hang(danh_sach_hang: str) -> str:
             dong_kq.append("  Deal 1: không phương án nào đạt (lời ≥ 8% và ≥ 1,25 lần) – bỏ qua")
         if r["deal3"]:
             d3 = r["deal3"]
-            dong_kq.append(f"  Deal 3 – tồn nhiều: net 35% từ {_tien(d3['gia_bang'])} = {_tien(d3['gia_net'])}"
+            dong_kq.append(f"  Deal 3 – tồn nhiều ({d3['ly_do']}): net 35% từ {_tien(d3['gia_bang'])} = {_tien(d3['gia_net'])}"
                            f" (lời {d3['loi_pt']:.1f}% trên vốn){'' if d3['dat'] else (' – KHÔNG RẺ HƠN GIÁ SỈ, không có lợi cho khách sỉ' if not d3['re_hon_si'] else ' – KHÔNG ĐỦ LỜI 8%, đổi khuyến mãi nhẹ hơn hoặc bỏ')}")
         kq.append("\n".join(dong_kq))
     return "\n\n".join(kq)
