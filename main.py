@@ -86,25 +86,70 @@ class LoiKiotViet(Exception):
     pass
 
 
+# Chống lỗi 420/429 (KiotViet báo gọi quá nhanh/quá nhiều): giãn nhịp, thử lại có chờ, nhớ kết quả ngắn hạn.
+MA_QUA_TAI = {420, 429, 502, 503, 504}
+CHO_THU_LAI = [2, 5, 10]          # giây chờ giữa các lần thử lại
+KHOANG_CACH_TOI_THIEU = 0.25      # giây giữa 2 lần gọi KiotViet liên tiếp (toàn server)
+TTL_CACHE_API = 90                # giây nhớ kết quả GET giống hệt
+_nhip_lock = threading.Lock()
+_lan_goi_cuoi = {"t": 0.0}
+_api_cache: dict = {}
+_api_cache_lock = threading.Lock()
+
+
+def _gian_nhip():
+    with _nhip_lock:
+        cho = _lan_goi_cuoi["t"] + KHOANG_CACH_TOI_THIEU - time.time()
+        if cho > 0:
+            time.sleep(cho)
+        _lan_goi_cuoi["t"] = time.time()
+
+
 def goi_api(duong_dan: str, params: dict | None = None):
-    """GET tới Public API KiotViet. Trả JSON, hoặc None nếu không tìm thấy (404)."""
+    """GET tới Public API KiotViet. Trả JSON, hoặc None nếu không tìm thấy (404).
+    Tự giãn nhịp, nhớ kết quả 90 giây, và thử lại có chờ khi gặp 420/429/5xx."""
+    khoa = (duong_dan, tuple(sorted((params or {}).items())))
+    with _api_cache_lock:
+        if khoa in _api_cache and time.time() - _api_cache[khoa][0] < TTL_CACHE_API:
+            return _api_cache[khoa][1]
     token = get_access_token()
     if not token:
         raise LoiKiotViet("Không lấy được token xác thực KiotViet (kiểm tra CLIENT_ID / CLIENT_SECRET).")
-    for lan in range(2):
+    da_lam_moi_token = False
+    lan_qua_tai = 0
+    while True:
         headers = {"Retailer": RETAILER, "Authorization": f"Bearer {token}"}
+        _gian_nhip()
         res = requests.get(f"{API_URL}{duong_dan}", params=params, headers=headers, timeout=15)
-        if res.status_code == 401 and lan == 0:
+        if res.status_code == 401 and not da_lam_moi_token:
+            da_lam_moi_token = True
             token = get_access_token(lam_moi=True)
             if not token:
-                break
+                raise LoiKiotViet("KiotViet từ chối xác thực (kiểm tra KIOTVIET_RETAILER).")
             continue
+        if res.status_code == 401:
+            raise LoiKiotViet("KiotViet từ chối xác thực (kiểm tra KIOTVIET_RETAILER).")
         if res.status_code == 404:
             return None
+        if res.status_code in MA_QUA_TAI and lan_qua_tai < len(CHO_THU_LAI):
+            cho = CHO_THU_LAI[lan_qua_tai]
+            try:
+                cho = max(cho, min(int(res.headers.get("Retry-After", 0)), 30))
+            except ValueError:
+                pass
+            lan_qua_tai += 1
+            print(f"KiotViet trả {res.status_code} cho {duong_dan}, chờ {cho}s rồi thử lại ({lan_qua_tai}/{len(CHO_THU_LAI)})")
+            time.sleep(cho)
+            continue
         if res.status_code != 200:
-            raise LoiKiotViet(f"Lỗi gọi KiotViet API (Mã: {res.status_code})")
-        return res.json()
-    raise LoiKiotViet("KiotViet từ chối xác thực (kiểm tra KIOTVIET_RETAILER).")
+            raise LoiKiotViet(f"Lỗi gọi KiotViet API (Mã: {res.status_code})"
+                              + (" - KiotViet đang giới hạn lượt gọi, thử lại sau 1-2 phút." if res.status_code in MA_QUA_TAI else ""))
+        data = res.json()
+        with _api_cache_lock:
+            if len(_api_cache) > 500:
+                _api_cache.clear()
+            _api_cache[khoa] = (time.time(), data)
+        return data
 
 
 def cong_cu(fn):
@@ -299,6 +344,20 @@ def tra_cuu_ton_kho(ten_hoac_ma_san_pham: str, tach_kho: bool = False) -> str:
         return f"Lỗi: {e}"
     except Exception as e:
         return f"Lỗi xử lý: {e}"
+
+
+@cong_cu
+def tra_cuu_nhieu_san_pham(danh_sach: str, tach_kho: bool = False) -> str:
+    """Tra cứu tồn kho/giá/lô/hạn NHIỀU sản phẩm trong MỘT lần gọi (đỡ gọi lặp, đỡ bị KiotViet giới hạn lượt).
+    danh_sach: các tên hoặc mã sản phẩm, cách nhau bằng dấu phẩy hoặc xuống dòng (tối đa 15).
+    tach_kho: như công cụ tra_cuu_ton_kho (True khi hỏi về kho/đặt hàng/nhập hàng)."""
+    ds = [x.strip() for x in re.split(r"[,\n;]+", danh_sach or "") if x.strip()][:15]
+    if not ds:
+        return "Vui lòng nhập danh sách tên hoặc mã sản phẩm."
+    kq = []
+    for tu_khoa in ds:  # tuần tự, không gọi song song
+        kq.append(f"=== {tu_khoa} ===\n" + tra_cuu_ton_kho(tu_khoa, tach_kho))
+    return "\n\n".join(kq)
 
 
 def tim_khach(tu_khoa: str) -> list[dict]:
