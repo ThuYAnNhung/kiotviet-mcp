@@ -1051,13 +1051,16 @@ TON_NHIEU = 100            # mốc dự phòng khi chưa lấy được số bá
 
 
 _ban90_cache: dict = {}
+_ban90_lock = threading.Lock()
+_ban90_dang_tai = threading.Event()   # đang có luồng nền tải số bán 90 ngày
+_ban90_xong = threading.Event()
+BAN90_TTL = 6 * 3600                  # nhớ 6 giờ
+BAN90_CHO_TOI_DA = 20                 # giây công cụ chịu chờ; quá thì dùng số cũ/mốc dự phòng
 
 
-def ban_90_ngay() -> dict | None:
-    """{mã hàng: số lượng bán 90 ngày qua} từ hóa đơn (bỏ hóa đơn huỷ). Nhớ 6 giờ để đỡ tốn lượt API
-    (KiotViet giới hạn GET 5.000 lượt/giờ; 90 ngày khoảng vài chục trang). Lỗi thì trả None."""
-    if "kq" in _ban90_cache and time.time() - _ban90_cache["luc"] < 6 * 3600:
-        return _ban90_cache["kq"]
+def _tai_ban_90_ngay() -> None:
+    """Luồng nền: tải {mã hàng: số lượng bán 90 ngày} từ hóa đơn (bỏ hóa đơn huỷ) rồi ghi vào cache.
+    90 ngày có thể vài chục trang hóa đơn, mỗi trang vài giây -> không chạy trong lượt gọi công cụ."""
     tu = (date.today() - timedelta(days=90)).isoformat()
     params = {"fromPurchaseDate": tu, "orderBy": "purchaseDate", "orderDirection": "Desc", "pageSize": 100}
     kq: dict = {}
@@ -1072,10 +1075,37 @@ def ban_90_ngay() -> dict | None:
                         kq[ct["productCode"]] = kq.get(ct["productCode"], 0) + (ct.get("quantity") or 0)
             if len(data) < 100:
                 break
-    except LoiKiotViet:
-        return None
-    _ban90_cache.update(kq=kq, luc=time.time())
-    return kq
+        _ban90_cache.update(kq=kq, luc=time.time())
+        print(f"Đã nạp số bán 90 ngày: {len(kq)} mã hàng, {trang + 1} trang hóa đơn")
+    except Exception as e:  # lỗi thì giữ số cũ (nếu có), lần sau thử lại
+        print(f"Không tải được số bán 90 ngày: {e}")
+    finally:
+        _ban90_dang_tai.clear()
+        _ban90_xong.set()
+
+
+def bat_dau_tai_ban90() -> None:
+    """Khởi động luồng nền tải số bán 90 ngày nếu chưa có luồng nào đang chạy."""
+    with _ban90_lock:
+        if _ban90_dang_tai.is_set():
+            return
+        _ban90_dang_tai.set()
+        _ban90_xong.clear()
+    threading.Thread(target=_tai_ban_90_ngay, daemon=True, name="ban90").start()
+
+
+def ban_90_ngay(cho_toi_da: float = BAN90_CHO_TOI_DA) -> dict | None:
+    """{mã hàng: số lượng bán 90 ngày}. Số còn mới (< 6 giờ) -> trả ngay. Số cũ -> trả số cũ và làm mới ở nền.
+    Chưa có số -> tải ở nền, chờ tối đa cho_toi_da giây; chưa xong thì trả None (dùng mốc dự phòng TON_NHIEU)."""
+    co_so = "kq" in _ban90_cache
+    if co_so and time.time() - _ban90_cache["luc"] < BAN90_TTL:
+        return _ban90_cache["kq"]
+    bat_dau_tai_ban90()
+    if co_so:
+        return _ban90_cache["kq"]
+    if cho_toi_da > 0:
+        _ban90_xong.wait(cho_toi_da)
+    return _ban90_cache.get("kq")
 
 
 def la_ton_nhieu(ma: str, ton: float, ban90: dict | None) -> tuple[bool, str]:
@@ -1216,6 +1246,7 @@ def hang_theo_thuong_hieu(thuong_hieu: str, so_mon: int = 5, tien_to_ten: str = 
     so_mon = max(1, min(int(so_mon or 5), 20))
     try:
         ds = lay_ds_san_pham("", so_trang=30)
+        ban90 = ban_90_ngay(cho_toi_da=0)   # không chờ: có số thì dùng, chưa có thì mốc dự phòng
         ket_qua = []
         for sp in ds:
             if sp.get("isActive") is False or sp.get("allowsSale") is False:
@@ -1228,7 +1259,7 @@ def hang_theo_thuong_hieu(thuong_hieu: str, so_mon: int = 5, tien_to_ten: str = 
             t = phan_tich_ton(sp)
             if t["ban_duoc"] <= 0:
                 continue
-            r = tinh_deal_mot_mon(sp, 1)
+            r = tinh_deal_mot_mon(sp, 1, ban90=ban90)
             if not r["von"] or not r["si"] or r["si"] < r["von"] * (1 + LOI_TOI_THIEU_SI / 100):
                 continue
             cap = min([(l["hsd"] - date.today()).days for l in t["can_date"] if l["hsd"]] or [9999])
@@ -1241,7 +1272,9 @@ def hang_theo_thuong_hieu(thuong_hieu: str, so_mon: int = 5, tien_to_ten: str = 
             moi = f" | 🔥 lô còn {cap} ngày" if cap < DAY_DEAL_NGAY else (f" | cận date {cap} ngày" if cap < CAN_DATE_NGAY else "")
             d3 = ""
             if r["deal3"]:
-                d3 = f" | deal 3 net {_tien(r['deal3']['gia_net'])}" + ("" if r["deal3"]["dat"] else " (KHÔNG đủ lời 8%)")
+                d3 = f" | deal 3 net {_tien(r['deal3']['gia_net'])}" + (
+                    "" if r["deal3"]["dat"] else
+                    " (KHÔNG rẻ hơn giá sỉ)" if not r["deal3"]["re_hon_si"] else " (KHÔNG đủ lời 8%)")
             dong.append(f"- {r['ten']} ({r['ma']}): tồn {t['ban_duoc']:g} | vốn {_tien(r['von'])} | sỉ {_tien(r['si'])}"
                         f" | lời sỉ {(r['si'] - r['von']) / r['von'] * 100:.1f}%{moi}{d3}")
         return "\n".join(dong)
@@ -1273,6 +1306,7 @@ async def mcp_router(scope, receive, send):
 
 @asynccontextmanager
 async def lifespan(_app):
+    bat_dau_tai_ban90()   # nạp sẵn số bán 90 ngày khi server khởi động
     async with mcp.session_manager.run():
         yield
 
