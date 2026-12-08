@@ -1148,6 +1148,55 @@ def tinh_deal_don_hang(danh_sach_hang: str) -> str:
     return "\n\n".join(kq)
 
 
+@cong_cu
+def hang_theo_thuong_hieu(thuong_hieu: str, so_mon: int = 5, tien_to_ten: str = "") -> str:
+    """Liệt kê hàng đang bán của MỘT THƯƠNG HIỆU/nhà cung cấp, xếp theo ưu tiên: lô cận date → tồn nhiều nhất,
+    chỉ lấy món còn tồn bán được và còn lời tối thiểu 8% trên giá vốn (theo giá sỉ). Kèm số liệu deal 3 (net 35%
+    từ giá bảng) cho món tồn nhiều. Dùng để chọn "N món của hãng X" đưa vào deal.
+
+    thuong_hieu: tên thương hiệu như trên KiotViet (khớp một phần, không phân biệt hoa thường/dấu), vd "Vibo".
+    tien_to_ten: lọc thêm theo tiền tố tên hàng khi KiotViet chưa ghi thương hiệu, vd "VB" cho Vibo.
+    so_mon: số món trả về (tối đa 20). Chỉ để anh xem: có giá vốn."""
+    th = bo_dau(thuong_hieu or "").strip()
+    tt = bo_dau(tien_to_ten or "").strip()
+    if not th and not tt:
+        return "Vui lòng nhập thương hiệu (vd Vibo) hoặc tiền tố tên hàng (vd VB)."
+    so_mon = max(1, min(int(so_mon or 5), 20))
+    try:
+        ds = lay_ds_san_pham("", so_trang=30)
+        ket_qua = []
+        for sp in ds:
+            if sp.get("isActive") is False or sp.get("allowsSale") is False:
+                continue
+            nhan = bo_dau(str(sp.get("tradeMarkName") or ""))
+            ten = bo_dau(sp.get("name") or "")
+            khop = (th and th in nhan) or (tt and ten.startswith(tt))
+            if not khop:
+                continue
+            t = phan_tich_ton(sp)
+            if t["ban_duoc"] <= 0:
+                continue
+            r = tinh_deal_mot_mon(sp, 1)
+            if not r["von"] or not r["si"] or r["si"] < r["von"] * (1 + LOI_TOI_THIEU_SI / 100):
+                continue
+            cap = min([(l["hsd"] - date.today()).days for l in t["can_date"] if l["hsd"]] or [9999])
+            ket_qua.append((cap, -t["ban_duoc"], r, t))
+        if not ket_qua:
+            return f"Không có món nào còn tồn và đủ lời của '{thuong_hieu or tien_to_ten}'."
+        ket_qua.sort(key=lambda x: (0 if x[0] < DAY_DEAL_NGAY else 1, x[0] if x[0] < DAY_DEAL_NGAY else 0, x[1]))
+        dong = [f"{len(ket_qua)} món đủ điều kiện, lấy {min(so_mon, len(ket_qua))}:"]
+        for cap, _, r, t in ket_qua[:so_mon]:
+            moi = f" | 🔥 lô còn {cap} ngày" if cap < DAY_DEAL_NGAY else (f" | cận date {cap} ngày" if cap < CAN_DATE_NGAY else "")
+            d3 = ""
+            if r["deal3"]:
+                d3 = f" | deal 3 net {_tien(r['deal3']['gia_net'])}" + ("" if r["deal3"]["dat"] else " (KHÔNG đủ lời 8%)")
+            dong.append(f"- {r['ten']} ({r['ma']}): tồn {t['ban_duoc']:g} | vốn {_tien(r['von'])} | sỉ {_tien(r['si'])}"
+                        f" | lời sỉ {(r['si'] - r['von']) / r['von'] * 100:.1f}%{moi}{d3}")
+        return "\n".join(dong)
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
+
+
 async def mcp_router(scope, receive, send):
     if scope["type"] == "http":
         duong_dan = scope["path"].rstrip("/") or "/"
