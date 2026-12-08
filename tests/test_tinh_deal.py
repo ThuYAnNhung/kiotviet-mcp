@@ -31,3 +31,36 @@ def test_deal3_ton_nhieu(monkeypatch):
     assert r["deal3"]["dat"] is True      # 84.500 vs vốn 70.000 = 20,7%
     r2 = main.tinh_deal_mot_mon(sp(90000, 100000, 130000, 500), 5)
     assert r2["deal3"]["dat"] is False    # 84.500 < 97.200
+
+
+def test_deal1_tang_hang_tinh_ca_von_hang_tang(monkeypatch):
+    # vốn 100, sỉ 110: tặng 8% thì lời thật chỉ ~1,9% -> phải bị loại; giảm giá cũng không đạt 8%
+    monkeypatch.setattr(main, "gia_si_le", lambda s: (110.0, 150.0))
+    r = main.tinh_deal_mot_mon(sp(100, 110, 150, 10), 10)
+    for d in r["deal1"]:
+        von_thuc = (d["mua"] + d["tang"]) * 100
+        assert d["mua"] * d["gia_net"] >= von_thuc * 1.08 - 1e-6
+
+
+def test_deal1_hang_tang_la_so_nguyen(monkeypatch):
+    monkeypatch.setattr(main, "gia_si_le", lambda s: (100000.0, 130000.0))
+    r = main.tinh_deal_mot_mon(sp(70000, 100000, 130000, 10), 10)
+    for d in r["deal1"]:
+        assert float(d["tang"]).is_integer()
+        if "Tặng" in d["loai"]:
+            assert d["tang"] >= 1
+        assert abs(d["loi"] - (d["mua"] * d["gia_net"] - (d["mua"] + d["tang"]) * 70000)) < 1e-6
+
+
+def test_deal3_phai_re_hon_gia_si(monkeypatch):
+    # lẻ 160, sỉ 100 -> net 104 > sỉ: không có lợi cho khách sỉ
+    monkeypatch.setattr(main, "gia_si_le", lambda s: (100.0, 160.0))
+    r = main.tinh_deal_mot_mon(sp(50, 100, 160, 500), 5)
+    assert r["deal3"]["re_hon_si"] is False and r["deal3"]["dat"] is False
+
+
+def test_gia_ban_cua_don(monkeypatch):
+    monkeypatch.setattr(main, "gia_si_le", lambda s: (100000.0, 130000.0))
+    r = main.tinh_deal_mot_mon(sp(70000, 100000, 130000, 10), 10, gia_ban=110000)
+    assert r["si"] == 110000 and r["si_bang"] == 100000
+    assert abs(r["deal1"][0]["loi_truoc"] - 400000) < 1e-6 if r["deal1"] else True

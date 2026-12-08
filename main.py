@@ -1,4 +1,5 @@
 import functools
+import math
 from contextlib import asynccontextmanager
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -1049,12 +1050,14 @@ CK_DEAL3 = 0.35            # deal 3: net 35% từ giá bảng (giá lẻ/giá ch
 TON_NHIEU = 100            # tồn bán được từ mức này (đơn vị tính) coi là "tồn nhiều" cho deal 3
 
 
-def tinh_deal_mot_mon(sp: dict, so_luong: float) -> dict:
-    """Tính deal 1 và deal 3 cho một món. Trả dict chứa số liệu thô (không làm tròn tiền)."""
+def tinh_deal_mot_mon(sp: dict, so_luong: float, gia_ban: float | None = None) -> dict:
+    """Tính deal 1 và deal 3 cho một món. Trả dict chứa số liệu thô (không làm tròn tiền).
+    gia_ban: giá thực của đơn (giá cũ của khách); bỏ trống thì dùng giá sỉ."""
     von, _ = gia_von(sp)
-    si, le = gia_si_le(sp)
+    si_bang, le = gia_si_le(sp)
+    si = gia_ban or si_bang
     t = phan_tich_ton(sp)
-    kq = {"ten": sp.get("name", ""), "ma": sp.get("code", ""), "von": von, "si": si, "le": le,
+    kq = {"ten": sp.get("name", ""), "ma": sp.get("code", ""), "von": von, "si": si, "si_bang": si_bang, "le": le,
           "ton": t["ban_duoc"], "deal1": [], "deal3": None, "ghi_chu": []}
     if not si or not von:
         kq["ghi_chu"].append("thiếu giá sỉ hoặc giá vốn, không tính deal")
@@ -1069,16 +1072,22 @@ def tinh_deal_mot_mon(sp: dict, so_luong: float) -> dict:
     for ten, tang, giam in (("Tặng 5% hàng", 0.05, 0.0), ("Tặng 8% hàng", 0.08, 0.0),
                             ("Giảm 3% giá", 0.0, 0.03), ("Giảm 5% giá", 0.0, 0.05)):
         gia_net = si * (1 - giam)
-        loi_1_don_vi_tra_tien = gia_net - von * (1 + tang)   # mỗi đơn vị khách trả tiền, kèm phần hàng tặng
-        if loi_1_don_vi_tra_tien <= 0 or gia_net < von * (1 + LOI_TOI_THIEU_SI / 100):
+        # Lời tối thiểu 8% tính trên vốn THỰC của phần khách trả tiền, đã gồm hàng tặng
+        if gia_net < von * (1 + tang) * (1 + LOI_TOI_THIEU_SI / 100):
             continue
         n = max(so_luong, 1)
-        while n * loi_1_don_vi_tra_tien < muc_tieu and n < so_luong * 10:
+        while n < so_luong * 10:
+            so_tang = math.floor(n * tang) if tang else 0   # hàng tặng là số nguyên, làm tròn xuống
+            loi = n * gia_net - (n + so_tang) * von
+            if (not tang or so_tang >= 1) and loi >= muc_tieu:
+                break
             n += 1
-        if n * loi_1_don_vi_tra_tien < muc_tieu:
+        so_tang = math.floor(n * tang) if tang else 0
+        loi = n * gia_net - (n + so_tang) * von
+        if loi < muc_tieu or (tang and so_tang < 1):
             continue
-        kq["deal1"].append({"loai": ten, "mua": n, "tang": round(n * tang, 1), "gia_net": gia_net,
-                            "loi": n * loi_1_don_vi_tra_tien, "loi_truoc": loi_hien_tai,
+        kq["deal1"].append({"loai": ten, "mua": n, "tang": so_tang, "gia_net": gia_net,
+                            "loi": loi, "loi_truoc": loi_hien_tai,
                             "tang_so_luong": n / so_luong if so_luong else 0})
     kq["deal1"].sort(key=lambda d: d["mua"])
     # Deal 3: hàng tồn nhiều → net 35% từ giá bảng; chỉ giữ khi vẫn lời >= 8% trên giá vốn
@@ -1086,7 +1095,9 @@ def tinh_deal_mot_mon(sp: dict, so_luong: float) -> dict:
         goc = le or si
         net = goc * (1 - CK_DEAL3)
         loi_pt = (net - von) / von * 100
-        kq["deal3"] = {"gia_bang": goc, "gia_net": net, "loi_pt": loi_pt, "dat": loi_pt >= LOI_TOI_THIEU_SI}
+        re_hon_si = not si_bang or net < si_bang   # net 35% phải rẻ hơn giá sỉ mới có lợi cho khách sỉ
+        kq["deal3"] = {"gia_bang": goc, "gia_net": net, "loi_pt": loi_pt, "re_hon_si": re_hon_si,
+                       "dat": loi_pt >= LOI_TOI_THIEU_SI and re_hon_si}
     return kq
 
 
@@ -1097,24 +1108,26 @@ def _tien(x) -> str:
 @cong_cu
 def tinh_deal_don_hang(danh_sach_hang: str) -> str:
     """Tính sẵn DEAL 1 và DEAL 3 cho các món trong đơn (chỉ đọc, đỡ phải gọi lẻ từng món).
-    danh_sach_hang: mỗi dòng "MÃ HÀNG hoặc tên, số lượng" (cách nhau xuống dòng hoặc dấu chấm phẩy), tối đa 15 món.
-    Ví dụ: "SP002374, 24; SP003801, 4".
+    danh_sach_hang: mỗi dòng "MÃ HÀNG, số lượng, giá bán của đơn" (giá bỏ trống = giá sỉ), cách nhau xuống dòng
+    hoặc dấu chấm phẩy, tối đa 15 món. Ví dụ: "SP002374, 24, 48000; SP003801, 4".
 
     - Deal 1 (tăng số lượng): thử tặng 5%/8% hàng hoặc giảm 3%/5% giá trên GIÁ SỈ; chỉ giữ phương án có lời tối thiểu
-      8% trên giá vốn và lợi nhuận sau deal >= 1,25 lần trước deal; báo số lượng khách cần mua và giá net.
-    - Deal 3 (hàng tồn nhiều): net 35% từ giá bảng; báo có còn lời >= 8% trên giá vốn hay không.
+      8% trên giá vốn (đã gồm hàng tặng, hàng tặng làm tròn xuống số nguyên) và lợi nhuận sau deal >= 1,25 lần
+      trước deal; báo số lượng khách cần mua và giá net.
+    - Deal 3 (hàng tồn nhiều): net 35% từ giá lẻ; chỉ đạt khi rẻ hơn giá sỉ và còn lời >= 8% trên giá vốn.
     Kết quả có giá vốn và lời để anh cân đối: CHỈ để anh xem, không gửi khách."""
     dong = [x.strip() for x in re.split(r"[\n;]+", danh_sach_hang or "") if x.strip()][:15]
     if not dong:
         return "Vui lòng nhập danh sách: MÃ, SỐ LƯỢNG (mỗi món một dòng)."
     kq = []
     for d in dong:
-        ma, _, sl = d.rpartition(",")
-        ma = ma.strip() or d
+        phan = [x.strip() for x in d.split(",")]
+        ma = phan[0]
         try:
-            so_luong = float(sl.strip().replace(",", ".")) if ma != d else 1.0
+            so_luong = float(phan[1]) if len(phan) > 1 and phan[1] else 1.0
+            gia_ban = float(phan[2].replace(".", "")) if len(phan) > 2 and phan[2] else None
         except ValueError:
-            kq.append(f"? {d}: số lượng không hợp lệ")
+            kq.append(f"? {d}: số lượng hoặc giá không hợp lệ")
             continue
         try:
             sp = lay_sp_theo_ma(ma)
@@ -1127,12 +1140,12 @@ def tinh_deal_don_hang(danh_sach_hang: str) -> str:
             if not sp:
                 kq.append(f"? {ma}: không tìm thấy")
                 continue
-            r = tinh_deal_mot_mon(sp, so_luong)
+            r = tinh_deal_mot_mon(sp, so_luong, gia_ban)
         except LoiKiotViet as e:
             kq.append(f"? {ma}: Lỗi {e}")
             continue
         dong_kq = [f"■ {r['ten']} ({r['ma']}) – khách lấy {so_luong:g}",
-                   f"  vốn {_tien(r['von'])} | sỉ {_tien(r['si'] or 0)} | lẻ {_tien(r['le'] or 0)} | tồn bán được {r['ton']:g}"]
+                   f"  vốn {_tien(r['von'])} | giá đơn {_tien(r['si'] or 0)} (bảng sỉ {_tien(r['si_bang'] or 0)}) | lẻ {_tien(r['le'] or 0)} | tồn bán được {r['ton']:g}"]
         dong_kq += [f"  ! {g}" for g in r["ghi_chu"]]
         if r["deal1"]:
             for x in r["deal1"][:2]:
@@ -1143,7 +1156,7 @@ def tinh_deal_don_hang(danh_sach_hang: str) -> str:
         if r["deal3"]:
             d3 = r["deal3"]
             dong_kq.append(f"  Deal 3 – tồn nhiều: net 35% từ {_tien(d3['gia_bang'])} = {_tien(d3['gia_net'])}"
-                           f" (lời {d3['loi_pt']:.1f}% trên vốn){'' if d3['dat'] else ' – KHÔNG ĐỦ LỜI 8%, đổi khuyến mãi nhẹ hơn hoặc bỏ'}")
+                           f" (lời {d3['loi_pt']:.1f}% trên vốn){'' if d3['dat'] else (' – KHÔNG RẺ HƠN GIÁ SỈ, không có lợi cho khách sỉ' if not d3['re_hon_si'] else ' – KHÔNG ĐỦ LỜI 8%, đổi khuyến mãi nhẹ hơn hoặc bỏ')}")
         kq.append("\n".join(dong_kq))
     return "\n\n".join(kq)
 
