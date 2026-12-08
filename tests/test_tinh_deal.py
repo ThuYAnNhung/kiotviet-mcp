@@ -92,3 +92,30 @@ def test_hang_theo_thuong_hieu(monkeypatch):
     assert "VB Beta" in out and "VB Alpha" in out
     assert "Khác" not in out and "VB Lỗ" not in out and "VB Hết" not in out
     assert out.index("VB Beta") < out.index("VB Alpha")   # tồn nhiều lên đầu
+
+
+def test_ban90_khong_bat_cho_lau(monkeypatch):
+    import threading, time as _t
+    main._ban90_cache.clear(); main._ban90_dang_tai.clear()
+    cho = threading.Event()
+
+    def cham(*a, **k):
+        cho.wait(5)
+        return {"data": [{"status": 1, "invoiceDetails": [{"productCode": "SP1", "quantity": 3}]}]}
+    monkeypatch.setattr(main, "goi_api", cham)
+    t0 = _t.time()
+    assert main.ban_90_ngay(cho_toi_da=0.2) is None      # chưa xong -> trả None ngay, không treo
+    assert _t.time() - t0 < 2
+    cho.set(); main._ban90_xong.wait(3)
+    assert main.ban_90_ngay(cho_toi_da=0) == {"SP1": 3}  # lần sau đã có số trong cache
+    main._ban90_cache.clear()
+
+
+def test_nhan_deal3_khong_re_hon_si(monkeypatch):
+    ds = [{"code": "A", "name": "VB Alpha", "tradeMarkName": "Vibo", "basePrice": 100000,
+           "inventories": [{"branchName": "Tô Hiệu", "cost": 70000, "onHand": 500}]}]
+    monkeypatch.setattr(main, "lay_ds_san_pham", lambda *a, **k: ds)
+    monkeypatch.setattr(main, "gia_si_le", lambda s: (100000.0, 200000.0))  # net 35% = 130.000 > sỉ
+    monkeypatch.setattr(main, "ban_90_ngay", lambda cho_toi_da=0: None)
+    out = main.hang_theo_thuong_hieu("Vibo")
+    assert "KHÔNG rẻ hơn giá sỉ" in out
