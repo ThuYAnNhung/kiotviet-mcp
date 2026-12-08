@@ -3,7 +3,7 @@ import main
 
 
 def sp(von, si, le, ton):
-    return {"name": "Thuốc A", "code": "SP1", "basePrice": si,
+    return {"name": "Thuốc A", "code": "SP1", "basePrice": le,
             "inventories": [{"branchName": "Tô Hiệu", "cost": von, "onHand": ton}],
             "priceBooks": []}
 
@@ -112,10 +112,59 @@ def test_ban90_khong_bat_cho_lau(monkeypatch):
 
 
 def test_nhan_deal3_khong_re_hon_si(monkeypatch):
-    ds = [{"code": "A", "name": "VB Alpha", "tradeMarkName": "Vibo", "basePrice": 100000,
+    ds = [{"code": "A", "name": "VB Alpha", "tradeMarkName": "Vibo", "basePrice": 200000,
            "inventories": [{"branchName": "Tô Hiệu", "cost": 70000, "onHand": 500}]}]
     monkeypatch.setattr(main, "lay_ds_san_pham", lambda *a, **k: ds)
     monkeypatch.setattr(main, "gia_si_le", lambda s: (100000.0, 200000.0))  # net 35% = 130.000 > sỉ
     monkeypatch.setattr(main, "ban_90_ngay", lambda cho_toi_da=0: None)
     out = main.hang_theo_thuong_hieu("Vibo")
     assert "KHÔNG rẻ hơn giá sỉ" in out
+
+
+def _bg(gia):
+    return [{"priceBookName": "Bảng giá sỉ", "price": gia}]
+
+
+def test_si_lay_tu_hop_khi_lo_chua_co_gia_si():
+    # Doxycol 08/12/2026: lọ giá chung 24.000 (không có giá sỉ riêng), hộp 10 lọ sỉ 142.900 -> sỉ thật 14.290/lọ
+    lo = {"code": "SP217048", "name": "VB DOXYCOL HERBAL ORAL 10ml", "unit": "Lọ 10ml", "basePrice": 24000,
+          "priceBooks": [], "inventories": [{"branchName": "Tô Hiệu", "cost": 12825, "onHand": 922}]}
+    hop = {"code": "Flosal 01", "name": "VB DOXYCOL HERBAL ORAL 10ml", "unit": "Hộp 10 lọ", "basePrice": 240000,
+           "priceBooks": _bg(142900), "inventories": [{"branchName": "Tô Hiệu", "cost": 128250, "onHand": 92.2}]}
+    r = main.tinh_deal_mot_mon(lo, 10, ds_ho=[lo, hop])
+    assert abs(r["si_bang"] - 14290) < 1 and "Flosal 01" in r["nguon_si"]
+    # deal 3 tính từ giá chung 24.000 -> 15.600 > sỉ thật 14.290 -> không đạt
+    assert r["deal3"] is None or r["deal3"]["dat"] is False
+
+
+def test_deal3_tu_gia_chung_va_phai_re_hon_si_3pt():
+    # Fero B12: lọ chung 18.500, hộp sỉ 126.000 -> 12.600/lọ; net 35% = 12.025 (rẻ hơn 4,6%) -> đạt
+    lo = {"code": "SP002051", "name": "VB Fero B12 20ml", "basePrice": 18500, "priceBooks": [],
+          "inventories": [{"branchName": "Tô Hiệu", "cost": 8817, "onHand": 400}]}
+    hop = {"code": "SP003898", "name": "VB Fero B12 20ml", "basePrice": 185000, "priceBooks": _bg(126000),
+           "inventories": [{"branchName": "Tô Hiệu", "cost": 88170, "onHand": 40}]}
+    r = main.tinh_deal_mot_mon(lo, 10, ban90={"SP002051": 0}, ds_ho=[lo, hop])
+    assert abs(r["si_bang"] - 12600) < 1
+    assert r["deal3"]["gia_bang"] == 18500 and abs(r["deal3"]["gia_net"] - 12025) < 1 and r["deal3"]["dat"]
+
+
+def test_co_gia_si_rieng_thi_giu_nguyen():
+    sp_ = {"code": "SP216702", "name": "VB SPECTIN PRO 100ml", "basePrice": 93000, "priceBooks": _bg(60450),
+           "inventories": [{"branchName": "Tô Hiệu", "cost": 44888, "onHand": 69}]}
+    r = main.tinh_deal_mot_mon(sp_, 5, ds_ho=[sp_])
+    assert r["si_bang"] == 60450 and r["nguon_si"] == ""
+
+
+def test_tinh_deal_danh_dau_khach_mua_trong_40_ngay(monkeypatch):
+    from datetime import date, timedelta
+    sp_ = {"id": 1, "code": "SP1", "name": "Thuốc A", "basePrice": 130000, "priceBooks": _bg(100000),
+           "inventories": [{"branchName": "Tô Hiệu", "cost": 70000, "onHand": 10}]}
+    monkeypatch.setattr(main, "ban_90_ngay", lambda *a, **k: {})
+    monkeypatch.setattr(main, "lay_sp_theo_ma", lambda m: sp_)
+    monkeypatch.setattr(main, "goi_api", lambda *a, **k: sp_)
+    monkeypatch.setattr(main, "tim_khach", lambda t: [{"id": 9, "code": "KH9", "name": "Cô Mỹ"}])
+    gan = (date.today() - timedelta(days=8)).isoformat()
+    monkeypatch.setattr(main, "lich_su_mua", lambda k, n: {"SP1": {"ten": "Thuốc A", "so_luong": 20, "so_lan": 1,
+                                                                    "lan_cuoi": gan, "gia_min": 95000}})
+    out = main.tinh_deal_don_hang("SP1, 10", ma_khach="KH9")
+    assert "KHÔNG tư vấn" in out and "giá đơn 95.000" in out
