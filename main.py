@@ -1233,7 +1233,9 @@ def tinh_deal_mot_mon(sp: dict, so_luong: float, gia_ban: float | None = None,
         net = goc * (1 - CK_DEAL3)
         loi_pt = (net - von) / von * 100
         # phải rẻ hơn giá sỉ THẬT ít nhất 3% mới gọi là ưu đãi cho khách sỉ
-        re_hon_si = not si_bang or net <= si_bang * (1 - DEAL_RE_HON_TOI_THIEU / 100)
+        # món khách đã mua: so với giá cũ (giá đơn) nếu thấp hơn sỉ; món mới: so với giá sỉ thật
+        moc = min(x for x in (si_bang, gia_ban) if x) if (si_bang or gia_ban) else None
+        re_hon_si = not moc or net <= moc * (1 - DEAL_RE_HON_TOI_THIEU / 100)
         kq["deal3"] = {"gia_bang": goc, "gia_net": net, "loi_pt": loi_pt, "re_hon_si": re_hon_si, "ly_do": ly_do_ton,
                        "dat": loi_pt >= LOI_TOI_THIEU_SI and re_hon_si}
     return kq
@@ -1325,7 +1327,7 @@ def tinh_deal_don_hang(danh_sach_hang: str, ma_khach: str = "") -> str:
         if r["deal3"]:
             d3 = r["deal3"]
             dong_kq.append(f"  Deal 3 – tồn nhiều ({d3['ly_do']}): net 35% từ giá chung {_tien(d3['gia_bang'])} = {_tien(d3['gia_net'])}"
-                           f" (lời {d3['loi_pt']:.1f}% trên vốn){'' if d3['dat'] else (' – KHÔNG RẺ HƠN GIÁ SỈ ≥3%, dùng tặng hàng hoặc bỏ' if not d3['re_hon_si'] else ' – KHÔNG ĐỦ LỜI 8%, đổi khuyến mãi nhẹ hơn hoặc bỏ')}")
+                           f" (lời {d3['loi_pt']:.1f}% trên vốn){'' if d3['dat'] else (' – KHÔNG RẺ HƠN GIÁ SỈ/GIÁ CŨ ≥3%, dùng tặng hàng hoặc bỏ' if not d3['re_hon_si'] else ' – KHÔNG ĐỦ LỜI 8%, đổi khuyến mãi nhẹ hơn hoặc bỏ')}")
         kq.append("\n".join(dong_kq))
     return "\n\n".join(kq)
 
