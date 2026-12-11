@@ -37,3 +37,12 @@ Claude đọc file này mỗi khi mở repo `kiotviet-mcp`. Áp dụng cho code,
 - MCP Server chỉ **đọc** KiotViet (GET), không thêm/sửa/xoá.
 - Không ghi `KIOTVIET_CLIENT_ID`, `KIOTVIET_CLIENT_SECRET` vào code hay commit; chỉ đặt trên Render.
 - Server đang chạy: `https://kiotviet-mcp.onrender.com` (cổng MCP: `/mcp`, kiểu SSE).
+
+## Gửi tin Zalo: không bao giờ gửi tin cụt (anh An chốt 11/12/2026)
+
+Lỗi 11/12: tin báo xe chỉ tới khách dòng "🚚 AN NHUNG BÁO XE NHẬN HÀNG", vì tác vụ gõ tin trên Zalo Web và phím Enter (xuống dòng) = gửi. Áp dụng cho mọi tác vụ/skill gửi Zalo Web (khách, nhóm NPP AN NHUNG, nhóm làm toa, chị Mai...):
+
+1. Không gõ tin bằng phím, không gõ từng dòng, không nhấn Enter/Shift+Enter giữa chừng.
+2. Chỉ chép và dán nguyên khối 1 lần: ClipboardEvent('paste') với DataTransfer chứa nguyên văn tin, dispatch vào ô `#richInput`.
+3. Trước khi nhấn Enter: đọc lại nội dung ô soạn và chụp màn hình; chỉ gửi khi có đủ dòng đầu và dòng cuối. Thiếu thì xóa, dán lại 1 lần; vẫn thiếu thì không gửi, báo anh.
+4. Nhấn Enter đúng 1 lần, rồi đọc bong bóng tin vừa gửi; bị cụt thì không tự gửi lại, ghi "Gửi cụt – chờ anh" và báo anh ngay.
