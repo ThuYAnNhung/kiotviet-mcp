@@ -1092,6 +1092,111 @@ def doanh_so_nhom_khach(ten_nhom: str, tu_ngay: str = "01/12/2026", den_ngay: st
         return f"Lỗi xử lý: {e}"
 
 
+# ---- Xuất dữ liệu thô cho kho app "Tra cứu kế toán An Nhung" (chỉ đọc) ----
+import json as _json
+
+TRANG_XUAT_TOI_DA = 300   # tối đa 30.000 dòng gốc mỗi lần xuất
+
+
+def _xuat_trang(duong_dan: str, params: dict, ngay_cua, tu: date, den: date) -> list[dict]:
+    """Đọc lần lượt các trang (100 dòng/trang), giữ bản ghi có ngày trong [tu, den]."""
+    kq = []
+    for trang in range(TRANG_XUAT_TOI_DA):
+        data = (goi_api(duong_dan, {**params, "pageSize": 100, "currentItem": trang * 100}) or {}).get("data") or []
+        for x in data:
+            d = doc_ngay(ngay_cua(x))
+            if d is None or tu <= d <= den:
+                kq.append(x)
+        if len(data) < 100:
+            break
+    return kq
+
+
+@cong_cu
+def xuat_tra_hang(tu_ngay: str = "01/01/2026", den_ngay: str = "") -> str:
+    """XUẤT DỮ LIỆU THÔ phiếu TRẢ HÀNG của khách (để lưu kho dữ liệu, không để đọc trả lời).
+
+    tu_ngay / den_ngay: dd/mm/yyyy (để trống den_ngay = hôm nay). Trả JSON:
+    {"tu","den","so_phieu","cot":[...],"dong":[[mã phiếu, ngày yyyy-mm-dd, mã KH, tên KH, mã HĐ gốc,
+    mã hàng, tên hàng, số lượng, giá trả, thành tiền dòng, trạng thái, tổng phiếu, phí trả hàng]]}.
+    Bỏ phiếu đã huỷ. Chỉ đọc, không sửa gì trên KiotViet.
+    """
+    try:
+        tu = doc_ngay_nhap(tu_ngay, date(2026, 1, 1))
+        den = doc_ngay_nhap(den_ngay, date.today())
+        params = {"fromReturnDate": tu.isoformat(), "toReturnDate": (den + timedelta(days=1)).isoformat(),
+                  "orderBy": "returnDate", "orderDirection": "Asc"}
+        ds = _xuat_trang("/returns", params, lambda x: x.get("returnDate") or x.get("createdDate"), tu, den)
+        dong, so_phieu = [], 0
+        for p in ds:
+            tt = str(p.get("statusValue") or p.get("status") or "")
+            if p.get("status") == 2 or "hủy" in tt.lower() or "huỷ" in tt.lower():
+                continue
+            so_phieu += 1
+            ngay = (doc_ngay(p.get("returnDate") or p.get("createdDate")) or tu).isoformat()
+            for c in p.get("returnDetails") or [{}]:
+                sl = float(c.get("quantity") or 0)
+                gia = float(c.get("price") or 0)
+                dong.append([p.get("code"), ngay, p.get("customerCode") or "", p.get("customerName") or "",
+                             p.get("invoiceCode") or p.get("invoiceId") or "", c.get("productCode") or "",
+                             c.get("productName") or "", sl, gia, float(c.get("subTotal") or sl * gia), tt,
+                             float(p.get("returnTotal") or 0), float(p.get("returnFee") or 0)])
+        return _json.dumps({"tu": tu.isoformat(), "den": den.isoformat(), "so_phieu": so_phieu,
+                            "cot": ["ma", "ngay", "ma_kh", "ten_kh", "hd_goc", "ma_hang", "ten_hang", "sl", "gia",
+                                    "thanh_tien", "trang_thai", "tong_phieu", "phi_tra"], "dong": dong},
+                           ensure_ascii=False, separators=(",", ":"))
+    except ValueError as e:
+        return f"Lỗi: {e}"
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
+    except Exception as e:
+        return f"Lỗi xử lý: {e}"
+
+
+@cong_cu
+def xuat_so_quy(tu_ngay: str = "01/01/2026", den_ngay: str = "") -> str:
+    """XUẤT DỮ LIỆU THÔ SỔ QUỸ (phiếu thu, phiếu chi) để lưu kho dữ liệu, không để đọc trả lời.
+
+    tu_ngay / den_ngay: dd/mm/yyyy (để trống den_ngay = hôm nay). Trả JSON:
+    {"tu","den","so_phieu","cot":[...],"dong":[[mã phiếu, ngày yyyy-mm-dd, số tiền (thu dương, chi âm),
+    loại thu/chi, nhóm thu chi, loại đối tượng, tên đối tượng, SĐT, phương thức, hạch toán KQKD (1/0),
+    ghi chú, trạng thái, người tạo]]}. Bỏ phiếu đã huỷ. Chỉ đọc, không sửa gì trên KiotViet.
+    """
+    try:
+        tu = doc_ngay_nhap(tu_ngay, date(2026, 1, 1))
+        den = doc_ngay_nhap(den_ngay, date.today())
+        params = {"startDate": tu.isoformat(), "endDate": (den + timedelta(days=1)).isoformat(),
+                  "includeAccount": True, "includeUser": True}
+        ds = _xuat_trang("/cashflow", params, lambda x: x.get("transDate") or x.get("createdDate"), tu, den)
+        dong = []
+        for p in ds:
+            tt = str(p.get("statusValue") or p.get("status") or "")
+            if "hủy" in tt.lower() or "huỷ" in tt.lower():
+                continue
+            tien = float(p.get("amount") or 0)
+            thu = p.get("isReceipt")
+            if thu is None:
+                thu = tien >= 0
+            if not thu and tien > 0:
+                tien = -tien
+            dong.append([p.get("code"), (doc_ngay(p.get("transDate") or p.get("createdDate")) or tu).isoformat(),
+                         tien, "thu" if thu else "chi", p.get("cashFlowGroupName") or p.get("cashFlowGroup") or "",
+                         p.get("partnerType") or "", p.get("partnerName") or "", p.get("contactNumber") or "",
+                         p.get("method") or "", 1 if p.get("usedForFinancialReporting") else 0,
+                         (p.get("description") or "")[:200], tt, p.get("user") or p.get("createdByName") or ""])
+        dong.sort(key=lambda r: (r[1], str(r[0])))
+        return _json.dumps({"tu": tu.isoformat(), "den": den.isoformat(), "so_phieu": len(dong),
+                            "cot": ["ma", "ngay", "tien", "loai", "nhom", "loai_doi_tuong", "doi_tuong", "sdt",
+                                    "phuong_thuc", "hach_toan", "ghi_chu", "trang_thai", "nguoi_tao"],
+                            "dong": dong}, ensure_ascii=False, separators=(",", ":"))
+    except ValueError as e:
+        return f"Lỗi: {e}"
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
+    except Exception as e:
+        return f"Lỗi xử lý: {e}"
+
+
 # 2. Hai kiểu kết nối MCP trên cùng địa chỉ /mcp:
 #    - Streamable HTTP (chuẩn mới, Claude.ai dùng): POST /mcp  (POST / cũng nhận, phòng khi dán thiếu /mcp)
 #    - SSE (kiểu cũ): GET /mcp (Accept: text/event-stream) + POST /messages
