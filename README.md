@@ -344,5 +344,7 @@ Ra kèm `vaq-nano_6-video.srt`. Video không có nhạc: chọn nhạc miễn ph
 ## Bảo mật
 
 - **Không bao giờ** ghi `CLIENT_ID`, `CLIENT_SECRET` vào code hay commit lên GitHub. Chỉ đặt ở biến môi trường (máy tính hoặc Render).
-- Server **không có đăng nhập**: ai biết địa chỉ `/mcp` đều tra được tồn kho và công nợ khách. Giữ kín địa chỉ; nếu lộ, đổi tên service trên Render hoặc tạo lại Client Secret trên KiotViet.
+- Cổng `/mcp` khoá bằng biến `MCP_API_KEY` (đặt trên Render → Environment). Chưa đặt thì server mở, ai biết địa chỉ đều tra được tồn kho và công nợ.
+  Khi đã đặt, dán vào trợ lý địa chỉ **`https://kiotviet-mcp.onrender.com/k/<MÃ>/mcp`** (hoặc `/mcp?key=<MÃ>`; Claude Code/Inspector dùng header `Authorization: Bearer <MÃ>`). Cả Streamable HTTP và SSE đều dùng được. Trang `/` vẫn mở để Render kiểm tra sống.
+  Mã nên là chuỗi ngẫu nhiên dài (vd. tạo bằng `python3 -c "import secrets;print(secrets.token_urlsafe(32))"`). Lộ mã thì đổi `MCP_API_KEY` trên Render rồi dán địa chỉ mới vào trợ lý. Đã tắt access log để mã không lọt vào Logs.
 - Lỡ để lộ Client Secret: vào KiotViet → Thiết lập kết nối API → tạo mã mới, cập nhật lại trên Render.

@@ -1,4 +1,5 @@
 import functools
+import hmac
 import math
 from contextlib import asynccontextmanager
 import os
@@ -8,7 +9,7 @@ import threading
 import time
 import unicodedata
 from datetime import date, datetime, timedelta
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote
 
 import anyio
 import requests
@@ -1434,4 +1435,57 @@ async def health_check():
 # Không khai báo /.well-known/oauth-*: server KHÔNG cần đăng nhập, theo chuẩn MCP các địa chỉ này phải 404.
 # (Trước đây trả 200 giả -> Claude.ai tưởng server đòi đăng nhập.)
 
-app.mount("/", mcp_router)
+# 4. Khoá bằng mã (MCP_API_KEY)
+# Đặt biến MCP_API_KEY trên Render → Environment. Khi đã đặt, mọi lượt vào cổng MCP phải kèm đúng mã, theo 1 trong 3 cách:
+#   - Trong đường dẫn: https://kiotviet-mcp.onrender.com/k/<MÃ>/mcp      (khuyên dùng cho Claude.ai / Gemini: chỉ dán địa chỉ)
+#   - Trong địa chỉ:   https://kiotviet-mcp.onrender.com/mcp?key=<MÃ>
+#   - Trong header:    Authorization: Bearer <MÃ>  hoặc  X-API-Key: <MÃ>  (Claude Code, Inspector)
+# Chưa đặt MCP_API_KEY thì server vẫn mở như cũ (log có cảnh báo).
+# Trang "/" (GET/HEAD) vẫn mở để Render kiểm tra sống. Lệnh gửi lên /messages không cần mã: nó kèm session_id
+# ngẫu nhiên, chỉ ai đã mở được /mcp (có mã) mới nhận được.
+MCP_API_KEY = os.getenv("MCP_API_KEY", "").strip()
+if not MCP_API_KEY:
+    print("CẢNH BÁO: chưa đặt MCP_API_KEY: ai biết địa chỉ /mcp đều tra được tồn kho và công nợ.")
+
+
+def _dung_ma(ma: str) -> bool:
+    return hmac.compare_digest(ma.encode(), MCP_API_KEY.encode())
+
+
+def _ma_tu_yeu_cau(scope) -> str:
+    headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+    auth = headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    if headers.get("x-api-key"):
+        return headers["x-api-key"].strip()
+    return (parse_qs(scope.get("query_string", b"").decode("latin-1")).get("key") or [""])[0].strip()
+
+
+def khoa_bang_ma(inner):
+    """Lớp gác cổng viết dạng ASGI thuần (không bọc luồng SSE nên không gây lỗi khi trợ lý ngắt kết nối)."""
+    async def gac(scope, receive, send):
+        if scope["type"] == "http" and MCP_API_KEY:
+            duong_dan = scope["path"]
+            if duong_dan.startswith("/messages"):
+                pass  # đã có session_id ngẫu nhiên, xem ghi chú ở trên
+            else:
+                co_ma = False
+                if duong_dan.startswith("/k/"):
+                    phan = duong_dan.split("/", 3)  # ["", "k", "<MÃ>", "mcp"]
+                    co_ma = len(phan) == 4 and _dung_ma(phan[2])
+                    if co_ma:  # bỏ phần /k/<MÃ> rồi chuyển tiếp như bình thường
+                        scope = dict(scope, path="/" + phan[3], raw_path=("/" + phan[3]).encode())
+                else:
+                    co_ma = _dung_ma(_ma_tu_yeu_cau(scope))
+                if not co_ma:
+                    await JSONResponse({"error": "Thiếu hoặc sai mã khoá"}, status_code=401)(scope, receive, send)
+                    return
+        elif scope["type"] == "http" and scope["path"].startswith("/k/"):
+            await JSONResponse({"error": "Server chưa đặt MCP_API_KEY"}, status_code=404)(scope, receive, send)
+            return
+        await inner(scope, receive, send)
+    return gac
+
+
+app.mount("/", khoa_bang_ma(mcp_router))
