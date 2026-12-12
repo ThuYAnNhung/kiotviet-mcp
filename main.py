@@ -1,4 +1,5 @@
 import functools
+import math
 from contextlib import asynccontextmanager
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -15,6 +16,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 from mcp.server.transport_security import TransportSecuritySettings
 
 # 1. Khởi tạo MCP Server
@@ -85,25 +87,70 @@ class LoiKiotViet(Exception):
     pass
 
 
+# Chống lỗi 420/429 (KiotViet báo gọi quá nhanh/quá nhiều): giãn nhịp, thử lại có chờ, nhớ kết quả ngắn hạn.
+MA_QUA_TAI = {420, 429, 502, 503, 504}
+CHO_THU_LAI = [2, 5, 10]          # giây chờ giữa các lần thử lại
+KHOANG_CACH_TOI_THIEU = 0.25      # giây giữa 2 lần gọi KiotViet liên tiếp (toàn server)
+TTL_CACHE_API = 90                # giây nhớ kết quả GET giống hệt
+_nhip_lock = threading.Lock()
+_lan_goi_cuoi = {"t": 0.0}
+_api_cache: dict = {}
+_api_cache_lock = threading.Lock()
+
+
+def _gian_nhip():
+    with _nhip_lock:
+        cho = _lan_goi_cuoi["t"] + KHOANG_CACH_TOI_THIEU - time.time()
+        if cho > 0:
+            time.sleep(cho)
+        _lan_goi_cuoi["t"] = time.time()
+
+
 def goi_api(duong_dan: str, params: dict | None = None):
-    """GET tới Public API KiotViet. Trả JSON, hoặc None nếu không tìm thấy (404)."""
+    """GET tới Public API KiotViet. Trả JSON, hoặc None nếu không tìm thấy (404).
+    Tự giãn nhịp, nhớ kết quả 90 giây, và thử lại có chờ khi gặp 420/429/5xx."""
+    khoa = (duong_dan, tuple(sorted((params or {}).items())))
+    with _api_cache_lock:
+        if khoa in _api_cache and time.time() - _api_cache[khoa][0] < TTL_CACHE_API:
+            return _api_cache[khoa][1]
     token = get_access_token()
     if not token:
         raise LoiKiotViet("Không lấy được token xác thực KiotViet (kiểm tra CLIENT_ID / CLIENT_SECRET).")
-    for lan in range(2):
+    da_lam_moi_token = False
+    lan_qua_tai = 0
+    while True:
         headers = {"Retailer": RETAILER, "Authorization": f"Bearer {token}"}
+        _gian_nhip()
         res = requests.get(f"{API_URL}{duong_dan}", params=params, headers=headers, timeout=15)
-        if res.status_code == 401 and lan == 0:
+        if res.status_code == 401 and not da_lam_moi_token:
+            da_lam_moi_token = True
             token = get_access_token(lam_moi=True)
             if not token:
-                break
+                raise LoiKiotViet("KiotViet từ chối xác thực (kiểm tra KIOTVIET_RETAILER).")
             continue
+        if res.status_code == 401:
+            raise LoiKiotViet("KiotViet từ chối xác thực (kiểm tra KIOTVIET_RETAILER).")
         if res.status_code == 404:
             return None
+        if res.status_code in MA_QUA_TAI and lan_qua_tai < len(CHO_THU_LAI):
+            cho = CHO_THU_LAI[lan_qua_tai]
+            try:
+                cho = max(cho, min(int(res.headers.get("Retry-After", 0)), 30))
+            except ValueError:
+                pass
+            lan_qua_tai += 1
+            print(f"KiotViet trả {res.status_code} cho {duong_dan}, chờ {cho}s rồi thử lại ({lan_qua_tai}/{len(CHO_THU_LAI)})")
+            time.sleep(cho)
+            continue
         if res.status_code != 200:
-            raise LoiKiotViet(f"Lỗi gọi KiotViet API (Mã: {res.status_code})")
-        return res.json()
-    raise LoiKiotViet("KiotViet từ chối xác thực (kiểm tra KIOTVIET_RETAILER).")
+            raise LoiKiotViet(f"Lỗi gọi KiotViet API (Mã: {res.status_code})"
+                              + (" - KiotViet đang giới hạn lượt gọi, thử lại sau 1-2 phút." if res.status_code in MA_QUA_TAI else ""))
+        data = res.json()
+        with _api_cache_lock:
+            if len(_api_cache) > 500:
+                _api_cache.clear()
+            _api_cache[khoa] = (time.time(), data)
+        return data
 
 
 def cong_cu(fn):
@@ -113,7 +160,10 @@ def cong_cu(fn):
     async def chay(*args, **kwargs):
         return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs))
 
-    mcp.add_tool(chay, name=fn.__name__, description=fn.__doc__)
+    # Mọi công cụ chỉ ĐỌC KiotViet: gắn nhãn để Gemini/Claude không xếp vào nhóm "Ghi / xoá".
+    mcp.add_tool(chay, name=fn.__name__, description=fn.__doc__,
+                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=True))
     return fn
 
 
@@ -297,6 +347,20 @@ def tra_cuu_ton_kho(ten_hoac_ma_san_pham: str, tach_kho: bool = False) -> str:
         return f"Lỗi xử lý: {e}"
 
 
+@cong_cu
+def tra_cuu_nhieu_san_pham(danh_sach: str, tach_kho: bool = False) -> str:
+    """Tra cứu tồn kho/giá/lô/hạn NHIỀU sản phẩm trong MỘT lần gọi (đỡ gọi lặp, đỡ bị KiotViet giới hạn lượt).
+    danh_sach: các tên hoặc mã sản phẩm, cách nhau bằng dấu phẩy hoặc xuống dòng (tối đa 15).
+    tach_kho: như công cụ tra_cuu_ton_kho (True khi hỏi về kho/đặt hàng/nhập hàng)."""
+    ds = [x.strip() for x in re.split(r"[,\n;]+", danh_sach or "") if x.strip()][:15]
+    if not ds:
+        return "Vui lòng nhập danh sách tên hoặc mã sản phẩm."
+    kq = []
+    for tu_khoa in ds:  # tuần tự, không gọi song song
+        kq.append(f"=== {tu_khoa} ===\n" + tra_cuu_ton_kho(tu_khoa, tach_kho))
+    return "\n\n".join(kq)
+
+
 def tim_khach(tu_khoa: str) -> list[dict]:
     chi_so = re.sub(r"[\s.\-+]", "", tu_khoa)
     if chi_so.isdigit() and len(chi_so) >= 6:
@@ -380,8 +444,20 @@ def _lich_su_mua(khach: dict, so_thang: int) -> dict:
                 ma = ct.get("productCode")
                 if not ma:
                     continue
-                m = mua.setdefault(ma, {"ten": ct.get("productName"), "so_luong": 0, "so_lan": 0})
-                m["so_luong"] += ct.get("quantity") or 0
+                m = mua.setdefault(ma, {"ten": ct.get("productName"), "so_luong": 0, "so_lan": 0,
+                                        "lan_cuoi": "", "gia_min": None})
+                sl = ct.get("quantity") or 0
+                m["so_luong"] += sl
+                ngay = (hd.get("purchaseDate") or "")[:10]
+                if ngay > m["lan_cuoi"]:
+                    m["lan_cuoi"] = ngay
+                # giá THỰC TRẢ = thành tiền ÷ SL (dòng tặng 0đ bỏ qua); không dùng đơn giá trước chiết khấu
+                thanh_tien = ct.get("subTotal")
+                if thanh_tien is None:
+                    thanh_tien = ((ct.get("price") or 0) - (ct.get("discount") or 0)) * sl
+                if sl and thanh_tien and thanh_tien > 0:
+                    g = thanh_tien / sl
+                    m["gia_min"] = g if m["gia_min"] is None else min(m["gia_min"], g)
                 if ma not in da_dem:
                     da_dem.add(ma)
                     m["so_lan"] += 1
@@ -517,6 +593,505 @@ def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12)
         return f"Lỗi xử lý: {e}"
 
 
+# ---- Công nợ nhà cung cấp (NCC) ----
+# Public API: GET /suppliers (debt = nợ cần trả NCC) và GET /purchaseorders (phiếu nhập hàng).
+# Dấu của "debt" NCC không thống nhất giữa các bản KiotViet (có nơi ghi âm = mình nợ NCC) → lấy trị tuyệt đối,
+# số âm/dương vẫn ghi rõ trong dòng "Số gốc KiotViet" để anh đối chiếu với màn hình KiotViet.
+# KiotViet KHÔNG lưu hạn trả NCC trên phiếu nhập → cột "Hạn trả" ghi [cần bổ sung], kèm số ngày đã nợ.
+PHIEU_NHAP_DA_NHAP = 3  # trạng thái phiếu nhập: 1 = phiếu tạm, 3 = đã nhập hàng, 4 = đã huỷ
+SO_NCC_HIEN = 20
+
+
+def o_bang(x) -> str:
+    """Chữ an toàn cho một ô bảng Markdown."""
+    return str(x if x is not None else "").replace("|", "/").replace("\n", " ").strip()
+
+
+def no_ncc(ncc: dict) -> float:
+    return abs(ncc.get("debt") or 0)
+
+
+def tim_ncc(tu_khoa: str) -> list[dict]:
+    chi_so = re.sub(r"[\s.\-+]", "", tu_khoa)
+    if chi_so.isdigit() and len(chi_so) >= 6:
+        cach_tim = [{"contactNumber": chi_so}]
+    else:
+        cach_tim = [{"name": tu_khoa}, {"code": tu_khoa}]
+    for tham_so in cach_tim:
+        data = (goi_api("/suppliers", {**tham_so, "pageSize": 10, "includeTotal": "true"}) or {}).get("data") or []
+        if data:
+            return data
+    return []
+
+
+def tat_ca_ncc(so_trang: int = 10) -> list[dict]:
+    ds = []
+    for trang in range(so_trang):
+        data = (goi_api("/suppliers", {"pageSize": 100, "currentItem": trang * 100, "includeTotal": "true"})
+                or {}).get("data") or []
+        ds += data
+        if len(data) < 100:
+            break
+    return ds
+
+
+def da_tra_phieu(pn: dict) -> float:
+    if pn.get("totalPayment") is not None:
+        return pn.get("totalPayment") or 0
+    return sum((p.get("amount") or 0) for p in pn.get("payments") or [] if p.get("status") != 2)
+
+
+def phieu_nhap_chua_tra(ncc: dict, so_thang: int, so_trang: int = 10) -> list[dict]:
+    """Phiếu nhập ĐÃ NHẬP HÀNG của NCC trong so_thang tháng, còn nợ (cần trả - đã trả > 0). Cũ nhất lên đầu."""
+    tu_ngay = (date.today() - timedelta(days=30 * so_thang)).isoformat()
+    params = {"supplierIds": ncc.get("id"), "supplierCode": ncc.get("code"), "status": PHIEU_NHAP_DA_NHAP,
+              "includePayment": "true", "fromPurchaseDate": tu_ngay,
+              "orderBy": "purchaseDate", "orderDirection": "Desc", "pageSize": 100}
+    hom_nay = date.today()
+    ket_qua = []
+    for trang in range(so_trang):
+        data = (goi_api("/purchaseorders", {**params, "currentItem": trang * 100}) or {}).get("data") or []
+        for pn in data:
+            # lọc lại cho chắc (phòng khi API bỏ qua tham số lọc)
+            if pn.get("supplierId") != ncc.get("id") and pn.get("supplierCode") != ncc.get("code"):
+                continue
+            if pn.get("status") not in (None, PHIEU_NHAP_DA_NHAP):
+                continue
+            ngay = doc_ngay(pn.get("purchaseDate"))
+            if ngay and ngay < date.fromisoformat(tu_ngay):
+                continue
+            can_tra = pn.get("total") or 0
+            da_tra = da_tra_phieu(pn)
+            con = can_tra - da_tra
+            if con > 0.5:
+                ket_qua.append({"ma": pn.get("code"), "ngay": ngay, "can_tra": can_tra, "da_tra": da_tra,
+                                "con": con, "so_ngay": (hom_nay - ngay).days if ngay else None})
+        if len(data) < 100:
+            break
+    return sorted(ket_qua, key=lambda p: p["ngay"] or date.min)
+
+
+def bang_phieu_chua_tra(ds: list[dict]) -> list[str]:
+    dong = ["| Mã phiếu nhập | Ngày nhập | Số ngày nợ | Cần trả NCC | Đã trả | Còn nợ | Hạn trả |",
+            "|---|---|---:|---:|---:|---:|---|"]
+    for p in ds:
+        dong.append(f"| {o_bang(p['ma'])} | {ngay_vn(p['ngay'])} | {p['so_ngay'] if p['so_ngay'] is not None else '?'}"
+                    f" | {so(p['can_tra'])} | {so(p['da_tra'])} | {so(p['con'])} | [cần bổ sung] |")
+    return dong
+
+
+@cong_cu
+def cong_no_nha_cung_cap(ten_hoac_ma_ncc: str = "", so_thang: int = 6) -> str:
+    """Tra CÔNG NỢ NHÀ CUNG CẤP (NCC) trên KiotViet: An Nhung còn nợ NCC bao nhiêu, phiếu nhập nào chưa trả.
+
+    ten_hoac_ma_ncc: tên, mã hoặc số điện thoại NCC. Để TRỐNG → danh sách mọi NCC đang có nợ, nợ nhiều nhất lên
+                     đầu, kèm tổng nợ NCC.
+    so_thang: xem phiếu nhập trong bao nhiêu tháng gần đây (mặc định 6).
+
+    Trả về (khi có tên NCC): tổng nợ theo KiotViet; bảng phiếu nhập chưa trả hết (Mã phiếu | Ngày nhập |
+    Số ngày nợ | Cần trả NCC | Đã trả | Còn nợ | Hạn trả); bảng đối chiếu Nợ KiotViet với tổng phiếu chưa trả
+    (cột Chênh lệch, Cảnh báo ⚠️ khi khác 0). KiotViet không lưu hạn trả NCC nên Hạn trả = [cần bổ sung].
+    Chỉ đọc, không sửa gì trên KiotViet.
+    """
+    tu_khoa = (ten_hoac_ma_ncc or "").strip()
+    so_thang = max(1, min(int(so_thang or 6), 24))
+    try:
+        if not tu_khoa:
+            ds = [n for n in tat_ca_ncc() if no_ncc(n) > 0.5]
+            if not ds:
+                return "Không có nhà cung cấp nào đang có công nợ trên KiotViet."
+            ds.sort(key=lambda n: -no_ncc(n))
+            dong = [f"Công nợ NCC – Tổng An Nhung đang nợ {len(ds)} NCC: {so(sum(no_ncc(n) for n in ds))} VNĐ", "",
+                    "| Mã NCC | Tên NCC | SĐT | Nợ cần trả (VNĐ) |", "|---|---|---|---:|"]
+            for n in ds[:SO_NCC_HIEN]:
+                dong.append(f"| {o_bang(n.get('code'))} | {o_bang(n.get('name'))} | {o_bang(n.get('contactNumber'))}"
+                            f" | {so(no_ncc(n))} |")
+            if len(ds) > SO_NCC_HIEN:
+                dong.append(f"(Còn {len(ds) - SO_NCC_HIEN} NCC nợ ít hơn. Gõ tên NCC để xem phiếu nhập chưa trả.)")
+            return "\n".join(dong)
+
+        ds = tim_ncc(tu_khoa)
+        if not ds:
+            return f"Không tìm thấy nhà cung cấp '{tu_khoa}'."
+        ncc = ds[0]
+        no = no_ncc(ncc)
+        dong = [f"NCC: [{ncc.get('code')}] {ncc.get('name')} (SĐT: {ncc.get('contactNumber') or 'N/A'})",
+                f"Nợ cần trả NCC (KiotViet): {so(no)} VNĐ (số gốc KiotViet: {so(ncc.get('debt') or 0)})"]
+        if ncc.get("totalInvoiced") is not None:
+            dong.append(f"Tổng mua từ NCC: {so(ncc.get('totalInvoiced'))} VNĐ")
+        if len(ds) > 1:
+            dong.append("(Có thêm NCC trùng tên: " + ", ".join(
+                f"[{n.get('code')}] {n.get('name')}" for n in ds[1:]) + " – gõ mã NCC để chọn đúng.)")
+
+        phieu = phieu_nhap_chua_tra(ncc, so_thang)
+        tong_phieu = sum(p["con"] for p in phieu)
+        dong.append("")
+        if phieu:
+            dong.append(f"Phiếu nhập chưa trả hết ({so_thang} tháng gần đây, cũ nhất lên đầu):")
+            dong += bang_phieu_chua_tra(phieu)
+        else:
+            dong.append(f"Không có phiếu nhập nào còn nợ trong {so_thang} tháng gần đây.")
+        chenh = no - tong_phieu
+        canh_bao = "" if abs(chenh) < 1 else "⚠️"
+        dong += ["", "Đối chiếu:", "| Nợ KiotViet | Tổng phiếu chưa trả | Chênh lệch | Cảnh báo |",
+                 "|---:|---:|---:|---|", f"| {so(no)} | {so(tong_phieu)} | {so(chenh)} | {canh_bao} |"]
+        if canh_bao:
+            dong.append("⚠️ Chênh lệch thường do: nợ cũ trước khoảng thời gian đang xem (tăng so_thang), trả NCC "
+                        "qua sổ quỹ không gắn phiếu, hoặc trả hàng nhập. Anh đối chiếu lại trên KiotViet.")
+        return "\n".join(dong)
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
+    except Exception as e:
+        return f"Lỗi xử lý: {e}"
+
+
+# ---- Hàng lãi mỏng: so giá vốn với giá sỉ / giá lẻ ----
+# Giá vốn = "cost" trong inventories (giá vốn KiotViet, đã tính theo phiếu nhập).
+# Giá sỉ / giá lẻ: bảng giá có tên chứa "sỉ" = giá sỉ, chứa "lẻ" = giá lẻ; giá chung (basePrice) bù cho bên còn thiếu.
+# Không có bảng giá nào → giá chung tính là giá GIA_CHUNG_LA ("si" mặc định vì An Nhung là NPP sỉ; đổi bằng biến môi trường).
+GIA_CHUNG_LA = (os.getenv("GIA_CHUNG_LA", "si").strip().lower() or "si")
+BIEN_LAI_MONG = float(os.getenv("BIEN_LAI_MONG", "10"))  # % biên lãi dưới mức này = lãi mỏng
+VON_THAP_BAT_THUONG = 0.3  # giá vốn < 30% giá bán: nghi giá vốn sai (mã chuyển từ app KiotViet khác)
+VON_LECH_KHO = 1.2         # giá vốn giữa các kho lệch > 20%
+SO_DONG_LAI_MONG = 40
+_ds_sp_cache: dict = {}
+
+
+def loai_bang_gia(ten: str) -> str | None:
+    n = f" {re.sub(r'[^a-z0-9]+', ' ', bo_dau(ten))} "
+    if " si " in n:
+        return "si"
+    if " le " in n:
+        return "le"
+    return None
+
+
+def gia_si_le(sp: dict) -> tuple[float | None, float | None]:
+    gia = {"si": None, "le": None}
+    for bg in sp.get("priceBooks") or []:
+        if bg.get("isActive") is False:
+            continue
+        loai = loai_bang_gia(bg.get("priceBookName") or "")
+        if loai and gia[loai] is None and bg.get("price"):
+            gia[loai] = bg.get("price")
+    chung = sp.get("basePrice") or None
+    if gia["si"] is None and gia["le"] is None:
+        gia["le" if GIA_CHUNG_LA == "le" else "si"] = chung
+    elif gia["si"] is None:
+        gia["si"] = chung
+    elif gia["le"] is None:
+        gia["le"] = chung
+    return gia["si"], gia["le"]
+
+
+def gia_si_rieng(sp: dict) -> float | None:
+    """Giá sỉ đặt RIÊNG cho đúng đơn vị này trong bảng giá sỉ (không bù bằng giá chung)."""
+    for bg in sp.get("priceBooks") or []:
+        if bg.get("isActive") is False:
+            continue
+        if loai_bang_gia(bg.get("priceBookName") or "") == "si" and bg.get("price"):
+            return bg.get("price")
+    return None
+
+
+def _he_so_quy_doi(goc: dict, khac: dict) -> float | None:
+    """Đơn vị 'khac' bằng bao nhiêu đơn vị 'goc' (vd hộp 10 lọ so với lọ = 10).
+    Ưu tiên conversionValue của KiotViet; không có thì suy từ tỉ lệ giá chung."""
+    a, b = goc.get("conversionValue"), khac.get("conversionValue")
+    if a and b and b != a:
+        return b / a
+    ga, gb = goc.get("basePrice"), khac.get("basePrice")
+    if ga and gb and gb > ga:
+        return round(gb / ga, 2)
+    return None
+
+
+def si_tu_don_vi_khac(sp: dict, ds_ho: list[dict] | None = None) -> tuple[float | None, str]:
+    """Đơn vị nhỏ (lọ/gói) chưa có giá sỉ riêng: lấy giá sỉ của đơn vị lớn cùng tên (hộp/thùng/10in1) chia ra.
+    Lỗi đã gặp 08/12/2026: Doxycol lọ giá chung 24.000 bị coi là giá sỉ, sỉ thật = hộp 142.900 / 10."""
+    ten = bo_dau(sp.get("name") or "").strip()
+    if not ten:
+        return None, ""
+    if ds_ho is None:
+        try:
+            ds_ho = lay_ds_san_pham((sp.get("name") or "")[:60], so_trang=1)
+        except LoiKiotViet:
+            return None, ""
+    ung_vien = []
+    for x in ds_ho or []:
+        if x.get("code") == sp.get("code") or bo_dau(x.get("name") or "").strip() != ten:
+            continue
+        s, k = gia_si_rieng(x), _he_so_quy_doi(sp, x)
+        if s and k and k > 1:
+            ung_vien.append((k, s, x))
+    if not ung_vien:
+        return None, ""
+    k, s, x = min(ung_vien, key=lambda u: u[0])   # lấy đơn vị gần nhất (hộp trước thùng)
+    return s / k, f"sỉ lấy từ {x.get('code')} ({x.get('unit') or 'đv lớn'}) {s:,.0f} ÷ {k:g}".replace(",", ".")
+
+
+def gia_von(sp: dict) -> tuple[float, bool]:
+    """(giá vốn, các kho lệch giá vốn > 20%?). Bình quân theo tồn các kho; hết tồn thì lấy giá vốn lớn nhất."""
+    ds = [(k.get("cost") or 0, k.get("onHand") or 0) for k in sp.get("inventories") or []]
+    co_von = [c for c, _ in ds if c > 0]
+    if not co_von:
+        return 0.0, False
+    lech = max(co_von) > VON_LECH_KHO * min(co_von)
+    co_ton = [(c, t) for c, t in ds if c > 0 and t > 0]
+    if co_ton:
+        return sum(c * t for c, t in co_ton) / sum(t for _, t in co_ton), lech
+    return max(co_von), lech
+
+
+def bien(gia, von) -> float | None:
+    if not gia or not von:
+        return None
+    return (gia - von) / gia * 100
+
+
+def danh_gia_lai(sp: dict, bien_toi_thieu: float) -> dict:
+    von, lech_kho = gia_von(sp)
+    si, le = gia_si_le(sp)
+    b_si, b_le = bien(si, von), bien(le, von)
+    canh_bao = []
+    if not von:
+        canh_bao.append("⚠️ chưa có giá vốn")
+    else:
+        for ten, g in (("sỉ", si), ("lẻ", le)):
+            if g and von > g:
+                canh_bao.append(f"⚠️ LỖ: vốn cao hơn giá {ten}")
+        if lech_kho:
+            canh_bao.append("⚠️ giá vốn 2 kho lệch nhau")
+        gia_thap_nhat = min([g for g in (si, le) if g] or [0])
+        if gia_thap_nhat and von < VON_THAP_BAT_THUONG * gia_thap_nhat:
+            canh_bao.append("⚠️ giá vốn thấp bất thường, nghi sai (mã chuyển app?)")
+    b_ban = b_si if b_si is not None else b_le
+    if b_ban is not None and 0 <= b_ban < bien_toi_thieu:
+        canh_bao.append(f"⚠️ lãi mỏng (< {so(bien_toi_thieu)}%)")
+    if not si and not le:
+        canh_bao.append("⚠️ chưa có giá bán")
+    return {"von": von, "si": si, "le": le, "b_si": b_si, "b_le": b_le, "canh_bao": canh_bao,
+            "xep": b_ban if b_ban is not None else -1e9}
+
+
+def lay_ds_san_pham(tu_khoa: str = "", so_trang: int = 30) -> list[dict]:
+    """Sản phẩm kèm tồn kho (giá vốn) và bảng giá. Toàn bộ hàng: tối đa so_trang x 100 mã, nhớ 30 phút."""
+    khoa = (tu_khoa, so_trang)
+    if khoa in _ds_sp_cache and time.time() - _ds_sp_cache[khoa][0] < 1800:
+        return _ds_sp_cache[khoa][1]
+    params = {"includeInventory": "true", "includePricebook": "true", "pageSize": 100}
+    if tu_khoa:
+        params["name"] = tu_khoa
+    ds = []
+    for trang in range(so_trang):
+        data = (goi_api("/products", {**params, "currentItem": trang * 100}) or {}).get("data") or []
+        ds += data
+        if len(data) < 100:
+            break
+    if not ds and tu_khoa:
+        sp = goi_api(f"/products/code/{quote(tu_khoa, safe='')}")
+        if sp and sp.get("id"):
+            ds = [goi_api(f"/products/{sp['id']}", {"includeInventory": "true", "includePricebook": "true"}) or sp]
+    _ds_sp_cache[khoa] = (time.time(), ds)
+    return ds
+
+
+def o_bien(b) -> str:
+    return "?" if b is None else f"{b:.1f}%"
+
+
+@cong_cu
+def hang_lai_mong(ten_hoac_ma_san_pham: str = "", nhom_hang: str = "", bien_toi_thieu: float = BIEN_LAI_MONG,
+                  chi_hien_canh_bao: bool = True, chi_hang_con_ton: bool = False) -> str:
+    """Báo HÀNG LÃI MỎNG / GIÁ VỐN BẤT THƯỜNG: so giá vốn KiotViet với giá sỉ, giá lẻ.
+
+    ten_hoac_ma_san_pham: tên hoặc mã hàng. Để TRỐNG → quét toàn bộ hàng hóa (chậm hơn, nhớ kết quả 30 phút).
+    nhom_hang: lọc theo tên nhóm hàng (vd. "kháng sinh"), không bắt buộc.
+    bien_toi_thieu: % biên lãi tối thiểu (mặc định 10). Biên theo giá sỉ (không có giá sỉ thì theo giá lẻ)
+                    thấp hơn mức này → ⚠️ lãi mỏng.
+    chi_hien_canh_bao: True (mặc định) chỉ liệt kê mã có cảnh báo; False liệt kê tất cả mã tìm được.
+    chi_hang_con_ton: True → bỏ mã hết tồn.
+
+    Trả về bảng Markdown: Mã | Tên hàng | Giá nhập | Giá sỉ | Giá lẻ | Biên độ lợi nhuận sỉ | Biên độ lợi nhuận lẻ
+    | Cảnh báo. Biên = (giá bán − giá vốn) / giá bán. Cảnh báo ⚠️: lãi mỏng, LỖ (vốn > giá bán), chưa có giá vốn,
+    giá vốn thấp bất thường (< 30% giá bán, nghi mã chuyển từ app KiotViet khác bị sai giá vốn), giá vốn 2 kho
+    lệch nhau. Mã biên thấp nhất lên đầu. CHỈ BÁO, KHÔNG SỬA giá vốn/giá bán trên KiotViet.
+    """
+    tu_khoa = (ten_hoac_ma_san_pham or "").strip()
+    nhom = bo_dau((nhom_hang or "").strip())
+    try:
+        bien_toi_thieu = float(bien_toi_thieu if bien_toi_thieu is not None else BIEN_LAI_MONG)
+        ds = lay_ds_san_pham(tu_khoa)
+        if not ds:
+            return f"Không tìm thấy sản phẩm '{tu_khoa}'." if tu_khoa else "Không đọc được danh sách hàng hóa."
+        if nhom:
+            ds = [sp for sp in ds if nhom in bo_dau(sp.get("categoryName") or "")]
+        if chi_hang_con_ton:
+            ds = [sp for sp in ds if phan_tich_ton(sp)["tong"] > 0]
+        hang = [(sp, danh_gia_lai(sp, bien_toi_thieu)) for sp in ds]
+        co_canh_bao = [h for h in hang if h[1]["canh_bao"]]
+        hien = co_canh_bao if chi_hien_canh_bao else hang
+        pham_vi = f"'{tu_khoa}'" if tu_khoa else "toàn bộ hàng hóa"
+        if nhom_hang.strip():
+            pham_vi += f", nhóm '{nhom_hang.strip()}'"
+        dau = [f"Kiểm tra lãi {pham_vi}: {len(hang)} mã, {len(co_canh_bao)} mã có cảnh báo "
+               f"(lãi mỏng = biên < {so(bien_toi_thieu)}%)."]
+        if not hien:
+            return "\n".join(dau + ["Không có mã nào lãi mỏng hay giá vốn bất thường."])
+        hien.sort(key=lambda h: h[1]["xep"])
+        dong = dau + ["", "| Mã | Tên hàng | Giá nhập | Giá sỉ | Giá lẻ | Biên độ lợi nhuận sỉ | Biên độ lợi nhuận lẻ"
+                          " | Cảnh báo |", "|---|---|---:|---:|---:|---:|---:|---|"]
+        for sp, d in hien[:SO_DONG_LAI_MONG]:
+            dong.append(f"| {o_bang(sp.get('code'))} | {o_bang(sp.get('fullName') or sp.get('name'))}"
+                        f" | {so(d['von']) if d['von'] else '?'} | {so(d['si']) if d['si'] else '?'}"
+                        f" | {so(d['le']) if d['le'] else '?'} | {o_bien(d['b_si'])} | {o_bien(d['b_le'])}"
+                        f" | {o_bang('; '.join(d['canh_bao']))} |")
+        if len(hien) > SO_DONG_LAI_MONG:
+            dong.append(f"(Còn {len(hien) - SO_DONG_LAI_MONG} mã nữa, lọc theo nhom_hang hoặc tên để xem.)")
+        dong.append("")
+        dong.append("Giá nhập = giá vốn KiotViet. Mã ⚠️ giá vốn bất thường: anh kiểm tra lại phiếu nhập, "
+                    "em chỉ báo, không sửa trên KiotViet.")
+        return "\n".join(dong)
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
+    except Exception as e:
+        return f"Lỗi xử lý: {e}"
+
+
+# ---- Doanh số theo NHÓM KHÁCH (chương trình khuyến mãi, vd. "Chương trình Bia 2027") ----
+MOC_MAC_DINH = "7600000,11500000,15900000"  # mốc quà Tết 2027: Coca / Tiger 250-Larue / Heineken-Tiger 330
+TEN_MOC = {7_600_000: "Mốc 1 (Coca)", 11_500_000: "Mốc 2 (Tiger 250/Larue)", 15_900_000: "Mốc 3 (Heineken/Tiger 330)"}
+HD_HUY = 2  # trạng thái hóa đơn: 1 hoàn thành, 2 đã huỷ, 3 đang xử lý, 5 không giao được
+_nhom_cache: dict = {}
+
+
+def doc_ngay_nhap(s: str, mac_dinh: date) -> date:
+    """Nhận '01/12/2026', '1/12/2026' hoặc '2026-12-01'."""
+    s = (s or "").strip()
+    if not s:
+        return mac_dinh
+    for kieu in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(s, kieu).date()
+        except ValueError:
+            pass
+    raise ValueError(f"Ngày '{s}' không đúng dạng dd/mm/yyyy")
+
+
+def nhom_cua_khach(c: dict) -> list[str]:
+    ten = []
+    if c.get("groups"):
+        ten += [x.strip() for x in str(c["groups"]).split(",") if x.strip()]
+    for g in c.get("customerGroupDetails") or []:
+        if g.get("groupName"):
+            ten.append(g["groupName"])
+    return ten
+
+
+def khach_trong_nhom(ten_nhom: str, so_trang: int = 80) -> list[dict]:
+    """Mọi khách có nhóm khớp ten_nhom (so không dấu, chứa nhau). Nhớ 30 phút."""
+    khoa = bo_dau(ten_nhom)
+    if khoa in _nhom_cache and time.time() - _nhom_cache[khoa][0] < 1800:
+        return _nhom_cache[khoa][1]
+    ds = []
+    for trang in range(so_trang):  # tối đa 8.000 khách
+        data = (goi_api("/customers", {"includeCustomerGroup": "true", "pageSize": 100,
+                                       "currentItem": trang * 100}) or {}).get("data") or []
+        for c in data:
+            if any(khoa in bo_dau(n) for n in nhom_cua_khach(c)):
+                ds.append(c)
+        if len(data) < 100:
+            break
+    _nhom_cache[khoa] = (time.time(), ds)
+    return ds
+
+
+def doanh_so_theo_khach(tu: date, den: date, so_trang: int = 150) -> dict:
+    """{customerId: {"tien": tổng hóa đơn, "so_hd": n}} — bỏ hóa đơn huỷ, CHƯA trừ hàng trả."""
+    params = {"fromPurchaseDate": tu.isoformat(), "toPurchaseDate": (den + timedelta(days=1)).isoformat(),
+              "orderBy": "purchaseDate", "orderDirection": "Asc", "pageSize": 100}
+    kq: dict = {}
+    for trang in range(so_trang):  # tối đa 15.000 hóa đơn
+        data = (goi_api("/invoices", {**params, "currentItem": trang * 100}) or {}).get("data") or []
+        for hd in data:
+            if hd.get("status") == HD_HUY:
+                continue
+            ngay_hd = doc_ngay(hd.get("purchaseDate"))
+            if ngay_hd and not (tu <= ngay_hd <= den):
+                continue
+            k = hd.get("customerId") or hd.get("customerCode")
+            if not k:
+                continue
+            m = kq.setdefault(k, {"tien": 0.0, "so_hd": 0})
+            m["tien"] += float(hd.get("total") or 0)
+            m["so_hd"] += 1
+        if len(data) < 100:
+            break
+    return kq
+
+
+def danh_gia_moc(ds: float, moc: list[float]) -> tuple[str, str]:
+    """(mốc đã đạt + số thùng, còn thiếu để lên mốc / thêm 1 thùng kế tiếp)."""
+    dat = [m for m in moc if ds >= m]
+    if not dat:
+        return "Chưa đạt", f"{so(moc[0] - ds)} → {TEN_MOC.get(moc[0], so(moc[0]))}"
+    cao = dat[-1]
+    n = int(ds // cao)
+    o_dat = f"{TEN_MOC.get(cao, so(cao))} × {n} thùng"
+    sau = [m for m in moc if m > ds]
+    if sau:
+        return o_dat, f"{so(sau[0] - ds)} → {TEN_MOC.get(sau[0], so(sau[0]))}"
+    return o_dat, f"{so(cao * (n + 1) - ds)} → thùng thứ {n + 1}"
+
+
+@cong_cu
+def doanh_so_nhom_khach(ten_nhom: str, tu_ngay: str = "01/12/2026", den_ngay: str = "",
+                        moc: str = MOC_MAC_DINH) -> str:
+    """Tổng DOANH SỐ MUA của mọi khách trong một NHÓM KHÁCH KiotViet (vd. "Chương trình Bia 2027"),
+    xếp từ nhiều xuống ít, kèm MỐC QUÀ đã đạt và số tiền còn thiếu để lên mốc kế tiếp.
+
+    ten_nhom: tên nhóm khách trên KiotViet (không cần gõ dấu, chỉ cần chứa một phần tên).
+    tu_ngay / den_ngay: dd/mm/yyyy. Để trống den_ngay = hôm nay.
+    moc: các mốc doanh số, cách nhau dấu phẩy (mặc định mốc quà Tết 2027: 7,6tr / 11,5tr / 15,9tr).
+
+    Doanh số = tổng tiền hóa đơn (sau giảm giá hóa đơn), BỎ hóa đơn huỷ, CHƯA trừ hàng trả và CHƯA
+    loại hãng không tính (Bayer, Boehringer…). Chỉ đọc, không sửa gì trên KiotViet.
+    """
+    nhom = (ten_nhom or "").strip()
+    if not nhom:
+        return "Vui lòng nhập tên nhóm khách (vd. 'Chương trình Bia 2027')."
+    try:
+        tu = doc_ngay_nhap(tu_ngay, date(2026, 12, 1))
+        den = doc_ngay_nhap(den_ngay, date.today())
+        ds_moc = sorted(float(x) for x in re.split(r"[,;\s]+", moc or MOC_MAC_DINH) if x.strip())
+        khach = khach_trong_nhom(nhom)
+        if not khach:
+            return f"Không tìm thấy khách nào trong nhóm '{nhom}'."
+        doanh_so = doanh_so_theo_khach(tu, den)
+        dong = []
+        for c in khach:
+            m = doanh_so.get(c.get("id")) or doanh_so.get(c.get("code")) or {"tien": 0.0, "so_hd": 0}
+            dong.append((m["tien"], m["so_hd"], c))
+        dong.sort(key=lambda x: -x[0])
+        tong = sum(x[0] for x in dong)
+        dat = sum(1 for x in dong if x[0] >= ds_moc[0])
+        out = [f"Nhóm khách '{nhom}': {len(dong)} khách | Từ {ngay_vn(tu)} đến {ngay_vn(den)} | "
+               f"Tổng doanh số: {so(tong)} VNĐ | {dat} khách đã đạt mốc 1",
+               "(Chưa trừ hàng trả, chưa loại hãng không tính; bỏ hóa đơn huỷ.)", "",
+               "| # | Mã KH | Khách hàng | Số HĐ | Doanh số (VNĐ) | Mốc đã đạt | Còn thiếu |",
+               "|---|---|---|---|---|---|---|"]
+        for i, (tien, so_hd, c) in enumerate(dong, 1):
+            o_dat, thieu = danh_gia_moc(tien, ds_moc)
+            out.append(f"| {i} | {c.get('code')} | {o_bang(c.get('name'))} | {so_hd} | {so(tien)} | {o_dat} | {thieu} |")
+        return "\n".join(out)
+    except ValueError as e:
+        return f"Lỗi: {e}"
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
+    except Exception as e:
+        return f"Lỗi xử lý: {e}"
+
+
 # 2. Hai kiểu kết nối MCP trên cùng địa chỉ /mcp:
 #    - Streamable HTTP (chuẩn mới, Claude.ai dùng): POST /mcp  (POST / cũng nhận, phòng khi dán thiếu /mcp)
 #    - SSE (kiểu cũ): GET /mcp (Accept: text/event-stream) + POST /messages
@@ -524,6 +1099,290 @@ mcp_http_app = mcp.streamable_http_app()
 mcp_sse_app = mcp.sse_app()
 
 TRA_LOI_KIEM_TRA = {"status": "ok", "service": "KiotViet MCP Server", "transport": ["streamable-http", "sse"]}
+
+
+# ---- Tính deal cho đơn hàng (chỉ đọc, tính ngay trên server) ----
+LOI_TOI_THIEU_SI = 8.0     # % lời tối thiểu trên giá vốn khi tính theo giá sỉ (anh An chốt 07/12/2026)
+HE_SO_LOI_DEAL1 = 1.25     # deal 1: lợi nhuận sau deal phải >= 1,25 lần trước deal
+CK_DEAL3 = 0.35            # deal 3: net 35% từ GIÁ CHUNG (anh An chốt 08/12/2026)
+DEAL_RE_HON_TOI_THIEU = 3.0  # % giá ưu đãi phải thấp hơn giá cũ / giá sỉ (anh An chốt 08/12/2026)
+KHONG_TU_VAN_NGAY = 40       # món khách mua trong 40 ngày gần đây thì không tư vấn
+TON_NHIEU = 100            # mốc dự phòng khi chưa lấy được số bán 90 ngày (tồn nhiều = tồn > bán 90 ngày)
+
+
+_ban90_cache: dict = {}
+_ban90_lock = threading.Lock()
+_ban90_dang_tai = threading.Event()   # đang có luồng nền tải số bán 90 ngày
+_ban90_xong = threading.Event()
+BAN90_TTL = 6 * 3600                  # nhớ 6 giờ
+BAN90_CHO_TOI_DA = 20                 # giây công cụ chịu chờ; quá thì dùng số cũ/mốc dự phòng
+
+
+def _tai_ban_90_ngay() -> None:
+    """Luồng nền: tải {mã hàng: số lượng bán 90 ngày} từ hóa đơn (bỏ hóa đơn huỷ) rồi ghi vào cache.
+    90 ngày có thể vài chục trang hóa đơn, mỗi trang vài giây -> không chạy trong lượt gọi công cụ."""
+    tu = (date.today() - timedelta(days=90)).isoformat()
+    params = {"fromPurchaseDate": tu, "orderBy": "purchaseDate", "orderDirection": "Desc", "pageSize": 100}
+    kq: dict = {}
+    try:
+        for trang in range(150):  # tối đa 15.000 hóa đơn
+            data = (goi_api("/invoices", {**params, "currentItem": trang * 100}) or {}).get("data") or []
+            for hd in data:
+                if hd.get("status") == HD_HUY:
+                    continue
+                for ct in hd.get("invoiceDetails") or []:
+                    if ct.get("productCode"):
+                        kq[ct["productCode"]] = kq.get(ct["productCode"], 0) + (ct.get("quantity") or 0)
+            if len(data) < 100:
+                break
+        _ban90_cache.update(kq=kq, luc=time.time())
+        print(f"Đã nạp số bán 90 ngày: {len(kq)} mã hàng, {trang + 1} trang hóa đơn")
+    except Exception as e:  # lỗi thì giữ số cũ (nếu có), lần sau thử lại
+        print(f"Không tải được số bán 90 ngày: {e}")
+    finally:
+        _ban90_dang_tai.clear()
+        _ban90_xong.set()
+
+
+def bat_dau_tai_ban90() -> None:
+    """Khởi động luồng nền tải số bán 90 ngày nếu chưa có luồng nào đang chạy."""
+    with _ban90_lock:
+        if _ban90_dang_tai.is_set():
+            return
+        _ban90_dang_tai.set()
+        _ban90_xong.clear()
+    threading.Thread(target=_tai_ban_90_ngay, daemon=True, name="ban90").start()
+
+
+def ban_90_ngay(cho_toi_da: float = BAN90_CHO_TOI_DA) -> dict | None:
+    """{mã hàng: số lượng bán 90 ngày}. Số còn mới (< 6 giờ) -> trả ngay. Số cũ -> trả số cũ và làm mới ở nền.
+    Chưa có số -> tải ở nền, chờ tối đa cho_toi_da giây; chưa xong thì trả None (dùng mốc dự phòng TON_NHIEU)."""
+    co_so = "kq" in _ban90_cache
+    if co_so and time.time() - _ban90_cache["luc"] < BAN90_TTL:
+        return _ban90_cache["kq"]
+    bat_dau_tai_ban90()
+    if co_so:
+        return _ban90_cache["kq"]
+    if cho_toi_da > 0:
+        _ban90_xong.wait(cho_toi_da)
+    return _ban90_cache.get("kq")
+
+
+def la_ton_nhieu(ma: str, ton: float, ban90: dict | None) -> tuple[bool, str]:
+    """Hàng tồn nhiều (skill lên đơn): tồn bán được > lượng bán 90 ngày. Không lấy được số bán thì dùng mốc cũ."""
+    if ban90 is None:
+        return ton >= TON_NHIEU, f"tồn {ton:g} (chưa lấy được số bán 90 ngày, tạm dùng mốc {TON_NHIEU})"
+    ban = ban90.get(ma, 0)
+    return ton > ban and ton > 0, f"tồn {ton:g} so với bán 90 ngày {ban:g}"
+
+
+def tinh_deal_mot_mon(sp: dict, so_luong: float, gia_ban: float | None = None,
+                      ban90: dict | None = None, ds_ho: list[dict] | None = None,
+                      tra_don_vi_khac: bool = False) -> dict:
+    """Tính deal 1 và deal 3 cho một món. Trả dict chứa số liệu thô (không làm tròn tiền).
+    gia_ban: giá thực của đơn (giá cũ của khách); bỏ trống thì dùng giá sỉ."""
+    von, _ = gia_von(sp)
+    si_bang, le = gia_si_le(sp)
+    nguon_si = ""
+    if (tra_don_vi_khac or ds_ho is not None) and sp.get("priceBooks") is not None and gia_si_rieng(sp) is None:
+        s_that, nguon_si = si_tu_don_vi_khac(sp, ds_ho)
+        if s_that:
+            si_bang = s_that
+        else:
+            nguon_si = "⚠️ chưa có giá sỉ riêng, đang tạm dùng giá chung làm giá sỉ – kiểm lại"
+    si = gia_ban or si_bang
+    t = phan_tich_ton(sp)
+    kq = {"ten": sp.get("name", ""), "ma": sp.get("code", ""), "von": von, "si": si, "si_bang": si_bang, "le": le,
+          "ton": t["ban_duoc"], "deal1": [], "deal3": None, "ghi_chu": [],
+          "chung": sp.get("basePrice"), "nguon_si": nguon_si}
+    if not si or not von:
+        kq["ghi_chu"].append("thiếu giá sỉ hoặc giá vốn, không tính deal")
+        return kq
+    if von > si:
+        kq["ghi_chu"].append("LỖ: vốn cao hơn giá sỉ, không deal")
+        return kq
+    loi_dv = si - von
+    loi_hien_tai = loi_dv * so_luong
+    # Deal 1: tặng thêm 5% / 8% hàng, hoặc giảm 3% / 5% giá; tìm số lượng tối thiểu để lời >= 1,25 lần
+    muc_tieu = loi_hien_tai * HE_SO_LOI_DEAL1
+    for ten, tang, giam in (("Tặng 5% hàng", 0.05, 0.0), ("Tặng 8% hàng", 0.08, 0.0),
+                            ("Giảm 3% giá", 0.0, 0.03), ("Giảm 5% giá", 0.0, 0.05)):
+        gia_net = si * (1 - giam)
+        # Lời tối thiểu 8% tính trên vốn THỰC của phần khách trả tiền, đã gồm hàng tặng
+        if gia_net < von * (1 + tang) * (1 + LOI_TOI_THIEU_SI / 100):
+            continue
+        n = max(so_luong, 1)
+        while n < so_luong * 10:
+            so_tang = math.floor(n * tang) if tang else 0   # hàng tặng là số nguyên, làm tròn xuống
+            loi = n * gia_net - (n + so_tang) * von
+            if (not tang or so_tang >= 1) and loi >= muc_tieu:
+                break
+            n += 1
+        so_tang = math.floor(n * tang) if tang else 0
+        loi = n * gia_net - (n + so_tang) * von
+        if loi < muc_tieu or (tang and so_tang < 1):
+            continue
+        kq["deal1"].append({"loai": ten, "mua": n, "tang": so_tang, "gia_net": gia_net,
+                            "loi": loi, "loi_truoc": loi_hien_tai,
+                            "tang_so_luong": n / so_luong if so_luong else 0})
+    kq["deal1"].sort(key=lambda d: d["mua"])
+    # Deal 3: hàng tồn nhiều → net 35% từ giá bảng; chỉ giữ khi vẫn lời >= 8% trên giá vốn
+    ton_nhieu, ly_do_ton = la_ton_nhieu(sp.get("code", ""), t["ban_duoc"], ban90)
+    if ton_nhieu:
+        goc = sp.get("basePrice") or le or si   # anh chốt 08/12/2026: net 35% từ GIÁ CHUNG (không phải giá lẻ)
+        net = goc * (1 - CK_DEAL3)
+        loi_pt = (net - von) / von * 100
+        # phải rẻ hơn giá sỉ THẬT ít nhất 3% mới gọi là ưu đãi cho khách sỉ
+        # món khách đã mua: so với giá cũ (giá đơn) nếu thấp hơn sỉ; món mới: so với giá sỉ thật
+        moc = min(x for x in (si_bang, gia_ban) if x) if (si_bang or gia_ban) else None
+        re_hon_si = not moc or net <= moc * (1 - DEAL_RE_HON_TOI_THIEU / 100)
+        kq["deal3"] = {"gia_bang": goc, "gia_net": net, "loi_pt": loi_pt, "re_hon_si": re_hon_si, "ly_do": ly_do_ton,
+                       "dat": loi_pt >= LOI_TOI_THIEU_SI and re_hon_si}
+    return kq
+
+
+def _tien(x) -> str:
+    return f"{round(x):,}".replace(",", ".")
+
+
+@cong_cu
+def tinh_deal_don_hang(danh_sach_hang: str, ma_khach: str = "") -> str:
+    """Tính sẵn DEAL 1 và DEAL 3 cho các món trong đơn (chỉ đọc, đỡ phải gọi lẻ từng món).
+    danh_sach_hang: mỗi dòng "MÃ HÀNG, số lượng, giá bán của đơn" (giá bỏ trống = giá sỉ), cách nhau xuống dòng
+    hoặc dấu chấm phẩy, tối đa 15 món. Ví dụ: "SP002374, 24, 48000; SP003801, 4".
+
+    - Deal 1 (tăng số lượng): thử tặng 5%/8% hàng hoặc giảm 3%/5% giá trên GIÁ SỈ; chỉ giữ phương án có lời tối thiểu
+      8% trên giá vốn (đã gồm hàng tặng, hàng tặng làm tròn xuống số nguyên) và lợi nhuận sau deal >= 1,25 lần
+      trước deal; báo số lượng khách cần mua và giá net.
+    - Deal 3 (hàng tồn nhiều = tồn bán được > lượng bán 90 ngày): net 35% từ giá lẻ; chỉ đạt khi rẻ hơn giá sỉ và còn lời >= 8% trên giá vốn.
+    ma_khach (nên có): mã/tên/SĐT khách. Có thì tự lấy GIÁ THỰC TRẢ thấp nhất 6 tháng (thành tiền ÷ SL) làm giá đơn khi
+    bỏ trống giá, và đánh dấu ⛔ món khách mua trong 40 ngày (không tư vấn).
+    Giá sỉ: đơn vị nhỏ (lọ/gói) chưa có giá sỉ riêng thì lấy giá sỉ của hộp/thùng cùng tên chia ra.
+    Kết quả có giá vốn và lời để anh cân đối: CHỈ để anh xem, không gửi khách."""
+    dong = [x.strip() for x in re.split(r"[\n;]+", danh_sach_hang or "") if x.strip()][:15]
+    if not dong:
+        return "Vui lòng nhập danh sách: MÃ, SỐ LƯỢNG (mỗi món một dòng)."
+    kq = []
+    ban90 = ban_90_ngay()
+    ls = {}
+    if (ma_khach or "").strip():
+        try:
+            ds_k = tim_khach(ma_khach.strip())
+            if ds_k:
+                ls = lich_su_mua(ds_k[0], 6)
+                kq.append(f"Khách: [{ds_k[0].get('code')}] {ds_k[0].get('name')} – đã đối chiếu lịch sử 6 tháng")
+            else:
+                kq.append(f"? Không tìm thấy khách '{ma_khach}', bỏ qua đối chiếu lịch sử")
+        except LoiKiotViet as e:
+            kq.append(f"? Lỗi tra khách: {e}")
+    for d in dong:
+        phan = [x.strip() for x in d.split(",")]
+        ma = phan[0]
+        try:
+            so_luong = float(phan[1]) if len(phan) > 1 and phan[1] else 1.0
+            gia_ban = float(phan[2].replace(".", "")) if len(phan) > 2 and phan[2] else None
+        except ValueError:
+            kq.append(f"? {d}: số lượng hoặc giá không hợp lệ")
+            continue
+        try:
+            sp = lay_sp_theo_ma(ma)
+            if sp and sp.get("id"):
+                sp = goi_api(f"/products/{sp['id']}", {"includeInventory": "true", "includePricebook": "true",
+                                                       "includeBatchExpires": "true"}) or sp
+            else:
+                ds = lay_ds_san_pham(ma, so_trang=1)
+                sp = ds[0] if ds else None
+            if not sp:
+                kq.append(f"? {ma}: không tìm thấy")
+                continue
+            ghi_ls = ""
+            m = ls.get(sp.get("code") or ma)
+            if m:
+                if gia_ban is None and m.get("gia_min"):
+                    gia_ban = m["gia_min"]
+                ghi_ls = f"  khách mua {m['so_lan']} lần, lần cuối {m['lan_cuoi']}, giá thực trả thấp nhất {_tien(m['gia_min'] or 0)}"
+                try:
+                    so_ngay = (date.today() - date.fromisoformat(m["lan_cuoi"])).days
+                    if so_ngay < KHONG_TU_VAN_NGAY:
+                        ghi_ls += f"\n  ⛔ mua cách đây {so_ngay} ngày (< {KHONG_TU_VAN_NGAY}) – KHÔNG tư vấn món này"
+                except ValueError:
+                    pass
+            r = tinh_deal_mot_mon(sp, so_luong, gia_ban, ban90, tra_don_vi_khac=True)
+        except LoiKiotViet as e:
+            kq.append(f"? {ma}: Lỗi {e}")
+            continue
+        dong_kq = [f"■ {r['ten']} ({r['ma']}) – khách lấy {so_luong:g}",
+                   f"  vốn {_tien(r['von'])} | giá đơn {_tien(r['si'] or 0)} (sỉ {_tien(r['si_bang'] or 0)}) | giá chung {_tien(r['chung'] or 0)} | lẻ {_tien(r['le'] or 0)} | tồn bán được {r['ton']:g}"]
+        if r.get("nguon_si"):
+            dong_kq.append(f"  {r['nguon_si']}")
+        if ghi_ls:
+            dong_kq.append(ghi_ls)
+        dong_kq += [f"  ! {g}" for g in r["ghi_chu"]]
+        if r["deal1"]:
+            for x in r["deal1"][:2]:
+                dong_kq.append(f"  Deal 1 – {x['loai']}: mua {x['mua']:g} (x{x['tang_so_luong']:.2f}), giá net {_tien(x['gia_net'])}"
+                               f", tặng {x['tang']:g}; lời {_tien(x['loi'])} so với {_tien(x['loi_truoc'])} hiện tại")
+        elif not r["ghi_chu"]:
+            dong_kq.append("  Deal 1: không phương án nào đạt (lời ≥ 8% và ≥ 1,25 lần) – bỏ qua")
+        if r["deal3"]:
+            d3 = r["deal3"]
+            dong_kq.append(f"  Deal 3 – tồn nhiều ({d3['ly_do']}): net 35% từ giá chung {_tien(d3['gia_bang'])} = {_tien(d3['gia_net'])}"
+                           f" (lời {d3['loi_pt']:.1f}% trên vốn){'' if d3['dat'] else (' – KHÔNG RẺ HƠN GIÁ SỈ/GIÁ CŨ ≥3%, dùng tặng hàng hoặc bỏ' if not d3['re_hon_si'] else ' – KHÔNG ĐỦ LỜI 8%, đổi khuyến mãi nhẹ hơn hoặc bỏ')}")
+        kq.append("\n".join(dong_kq))
+    return "\n\n".join(kq)
+
+
+@cong_cu
+def hang_theo_thuong_hieu(thuong_hieu: str, so_mon: int = 5, tien_to_ten: str = "") -> str:
+    """Liệt kê hàng đang bán của MỘT THƯƠNG HIỆU/nhà cung cấp, xếp theo ưu tiên: lô cận date → tồn nhiều nhất,
+    chỉ lấy món còn tồn bán được và còn lời tối thiểu 8% trên giá vốn (theo giá sỉ). Kèm số liệu deal 3 (net 35%
+    từ giá bảng) cho món tồn nhiều. Dùng để chọn "N món của hãng X" đưa vào deal.
+
+    thuong_hieu: tên thương hiệu như trên KiotViet (khớp một phần, không phân biệt hoa thường/dấu), vd "Vibo".
+    tien_to_ten: lọc thêm theo tiền tố tên hàng khi KiotViet chưa ghi thương hiệu, vd "VB" cho Vibo.
+    so_mon: số món trả về (tối đa 20). Chỉ để anh xem: có giá vốn."""
+    th = bo_dau(thuong_hieu or "").strip()
+    tt = bo_dau(tien_to_ten or "").strip()
+    if not th and not tt:
+        return "Vui lòng nhập thương hiệu (vd Vibo) hoặc tiền tố tên hàng (vd VB)."
+    so_mon = max(1, min(int(so_mon or 5), 20))
+    try:
+        ds = lay_ds_san_pham("", so_trang=30)
+        ban90 = ban_90_ngay(cho_toi_da=0)   # không chờ: có số thì dùng, chưa có thì mốc dự phòng
+        ket_qua = []
+        for sp in ds:
+            if sp.get("isActive") is False or sp.get("allowsSale") is False:
+                continue
+            nhan = bo_dau(str(sp.get("tradeMarkName") or ""))
+            ten = bo_dau(sp.get("name") or "")
+            khop = (th and th in nhan) or (tt and ten.startswith(tt))
+            if not khop:
+                continue
+            t = phan_tich_ton(sp)
+            if t["ban_duoc"] <= 0:
+                continue
+            r = tinh_deal_mot_mon(sp, 1, ban90=ban90, ds_ho=ds)
+            if not r["von"] or not r["si"] or r["si"] < r["von"] * (1 + LOI_TOI_THIEU_SI / 100):
+                continue
+            cap = min([(l["hsd"] - date.today()).days for l in t["can_date"] if l["hsd"]] or [9999])
+            ket_qua.append((cap, -t["ban_duoc"], r, t))
+        if not ket_qua:
+            return f"Không có món nào còn tồn và đủ lời của '{thuong_hieu or tien_to_ten}'."
+        ket_qua.sort(key=lambda x: (0 if x[0] < DAY_DEAL_NGAY else 1, x[0] if x[0] < DAY_DEAL_NGAY else 0, x[1]))
+        dong = [f"{len(ket_qua)} món đủ điều kiện, lấy {min(so_mon, len(ket_qua))}:"]
+        for cap, _, r, t in ket_qua[:so_mon]:
+            moi = f" | 🔥 lô còn {cap} ngày" if cap < DAY_DEAL_NGAY else (f" | cận date {cap} ngày" if cap < CAN_DATE_NGAY else "")
+            d3 = ""
+            if r["deal3"]:
+                d3 = f" | deal 3 net {_tien(r['deal3']['gia_net'])}" + (
+                    "" if r["deal3"]["dat"] else
+                    " (KHÔNG rẻ hơn giá sỉ ≥3%)" if not r["deal3"]["re_hon_si"] else " (KHÔNG đủ lời 8%)")
+            dong.append(f"- {r['ten']} ({r['ma']}): tồn {t['ban_duoc']:g} | vốn {_tien(r['von'])} | sỉ {_tien(r['si'])}"
+                        f" | lời sỉ {(r['si'] - r['von']) / r['von'] * 100:.1f}%{moi}{d3}"
+                        + (f" | {r['nguon_si']}" if r.get("nguon_si") else ""))
+        return "\n".join(dong)
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
 
 
 async def mcp_router(scope, receive, send):
@@ -550,6 +1409,7 @@ async def mcp_router(scope, receive, send):
 
 @asynccontextmanager
 async def lifespan(_app):
+    bat_dau_tai_ban90()   # nạp sẵn số bán 90 ngày khi server khởi động
     async with mcp.session_manager.run():
         yield
 
