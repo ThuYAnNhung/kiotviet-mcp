@@ -1153,14 +1153,33 @@ def xuat_tra_hang(tu_ngay: str = "01/01/2026", den_ngay: str = "") -> str:
         return f"Lỗi xử lý: {e}"
 
 
+def _nhom_thu_chi(p: dict) -> tuple[str, str]:
+    """Tìm (tên, mã) loại thu chi của 1 phiếu sổ quỹ, chịu được các cách KiotViet đặt tên trường."""
+    ten, ma = "", ""
+    for k, v in p.items():
+        kl = k.lower()
+        if "group" not in kl:
+            continue
+        if isinstance(v, dict):
+            ten = ten or str(v.get("name") or v.get("groupName") or "")
+            ma = ma or str(v.get("id") or "")
+        elif kl.endswith("id") and v not in (None, ""):
+            ma = ma or str(v)
+        elif isinstance(v, str) and v.strip():
+            ten = ten or v.strip()
+    return ten, ma
+
+
 @cong_cu
-def xuat_so_quy(tu_ngay: str = "01/01/2026", den_ngay: str = "") -> str:
+def xuat_so_quy(tu_ngay: str = "01/01/2026", den_ngay: str = "", xem_truong: bool = False) -> str:
     """XUẤT DỮ LIỆU THÔ SỔ QUỸ (phiếu thu, phiếu chi) để lưu kho dữ liệu, không để đọc trả lời.
 
     tu_ngay / den_ngay: dd/mm/yyyy (để trống den_ngay = hôm nay). Trả JSON:
     {"tu","den","so_phieu","cot":[...],"dong":[[mã phiếu, ngày yyyy-mm-dd, số tiền (thu dương, chi âm),
     loại thu/chi, nhóm thu chi, loại đối tượng, tên đối tượng, SĐT, phương thức, hạch toán KQKD (1/0),
-    ghi chú, trạng thái, người tạo]]}. Bỏ phiếu đã huỷ. Chỉ đọc, không sửa gì trên KiotViet.
+    ghi chú, trạng thái, người tạo, mã loại thu chi]]}. Bỏ phiếu đã huỷ. Chỉ đọc, không sửa gì trên KiotViet.
+    xem_truong=True: chỉ trả tên các trường KiotViet gửi về (kèm giá trị mẫu của 3 phiếu đầu, đã bỏ SĐT),
+    để kiểm trường "loại thu chi".
     """
     try:
         tu = doc_ngay_nhap(tu_ngay, date(2026, 1, 1))
@@ -1168,6 +1187,11 @@ def xuat_so_quy(tu_ngay: str = "01/01/2026", den_ngay: str = "") -> str:
         params = {"startDate": tu.isoformat(), "endDate": (den + timedelta(days=1)).isoformat(),
                   "includeAccount": True, "includeUser": True}
         ds = _xuat_trang("/cashflow", params, lambda x: x.get("transDate") or x.get("createdDate"), tu, den)
+        if xem_truong:
+            mau = [{k: v for k, v in p.items() if k not in ("contactNumber", "address", "wardName", "locationName")}
+                   for p in ds[:3]]
+            return _json.dumps({"so_phieu": len(ds), "truong": sorted({k for p in ds for k in p}), "mau": mau},
+                               ensure_ascii=False, default=str)
         dong = []
         for p in ds:
             tt = str(p.get("statusValue") or p.get("status") or "")
@@ -1179,15 +1203,17 @@ def xuat_so_quy(tu_ngay: str = "01/01/2026", den_ngay: str = "") -> str:
                 thu = tien >= 0
             if not thu and tien > 0:
                 tien = -tien
+            nhom, ma_nhom = _nhom_thu_chi(p)
             dong.append([p.get("code"), (doc_ngay(p.get("transDate") or p.get("createdDate")) or tu).isoformat(),
-                         tien, "thu" if thu else "chi", p.get("cashFlowGroupName") or p.get("cashFlowGroup") or "",
+                         tien, "thu" if thu else "chi", nhom,
                          p.get("partnerType") or "", p.get("partnerName") or "", p.get("contactNumber") or "",
                          p.get("method") or "", 1 if p.get("usedForFinancialReporting") else 0,
-                         (p.get("description") or "")[:200], tt, p.get("user") or p.get("createdByName") or ""])
+                         (p.get("description") or "")[:200], tt, p.get("user") or p.get("createdByName") or "",
+                         ma_nhom])
         dong.sort(key=lambda r: (r[1], str(r[0])))
         return _json.dumps({"tu": tu.isoformat(), "den": den.isoformat(), "so_phieu": len(dong),
                             "cot": ["ma", "ngay", "tien", "loai", "nhom", "loai_doi_tuong", "doi_tuong", "sdt",
-                                    "phuong_thuc", "hach_toan", "ghi_chu", "trang_thai", "nguoi_tao"],
+                                    "phuong_thuc", "hach_toan", "ghi_chu", "trang_thai", "nguoi_tao", "ma_nhom"],
                             "dong": dong}, ensure_ascii=False, separators=(",", ":"))
     except ValueError as e:
         return f"Lỗi: {e}"
