@@ -367,11 +367,15 @@ def tim_khach(tu_khoa: str) -> list[dict]:
         cach_tim = [{"contactNumber": chi_so}]
     else:
         cach_tim = [{"name": tu_khoa}, {"code": tu_khoa}]
+    # Sửa 13/12/2026: mã ngắn (vd "284") tìm theo tên ra nhiều khách chứa "284" (khách Shopee KHSPE...284...).
+    # Gom kết quả, khách có MÃ TRÙNG KHỚP (không phân biệt hoa/thường) luôn đứng đầu.
+    gop = {}
     for tham_so in cach_tim:
-        data = (goi_api("/customers", {**tham_so, "pageSize": 5}) or {}).get("data") or []
-        if data:
-            return data
-    return []
+        data = (goi_api("/customers", {**tham_so, "pageSize": 20}) or {}).get("data") or []
+        for c in data:
+            gop.setdefault(c.get("id"), c)
+    khop = tu_khoa.strip().upper()
+    return sorted(gop.values(), key=lambda c: (str(c.get("code") or "").upper() != khop))[:5]
 
 
 @cong_cu
@@ -515,7 +519,8 @@ def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12)
             gia_theo_nhom.setdefault(nhom, []).append(sp.get("basePrice") or 0)
             nhom_hay_mua.setdefault(nhom, {"id": sp.get("categoryId"), "so_lan": 0})
             nhom_hay_mua[nhom]["so_lan"] += m["so_lan"]
-        muc_gia = {nhom: trung_vi(g) for nhom, g in gia_theo_nhom.items()}
+        # Sửa 13/12/2026: nhóm chỉ có hàng giá 0 (hàng tặng, mã chưa đặt giá) → trung_vi = None → lỗi format.
+        muc_gia = {nhom: m for nhom, g in gia_theo_nhom.items() if (m := trung_vi(g))}
         tat_ca_gia = trung_vi([g for gs in gia_theo_nhom.values() for g in gs])
 
         if mua:
@@ -562,7 +567,7 @@ def goi_y_hang_cho_khach(khach_hang: str, nhu_cau: str = "", so_thang: int = 12)
                 nhom = sp.get("categoryName") or "Khác"
                 if nhom in muc_gia and nhom not in nhom_hien:
                     nhom_hien.append(nhom)
-            muc = "; ".join(f"{n} ≈ {muc_gia[n]:,.0f}" for n in nhom_hien) or f"chung ≈ {tat_ca_gia:,.0f}"
+            muc = "; ".join(f"{n} ≈ {muc_gia[n]:,.0f}" for n in nhom_hien) or (f"chung ≈ {tat_ca_gia:,.0f}" if tat_ca_gia else "chưa xác định")
             dong.append(f"VỪA PHÂN KHÚC GIÁ (giá khách hay mua theo nhóm hàng: {muc} VNĐ):")
         for i, (sp, t, vua_gia, moc, da_mua) in enumerate(ket_qua[:SO_SP_HIEN]):
             if i == len(vua) and vua and i < SO_SP_HIEN:
@@ -1399,7 +1404,11 @@ def tinh_deal_don_hang(danh_sach_hang: str, ma_khach: str = "") -> str:
     if (ma_khach or "").strip():
         try:
             ds_k = tim_khach(ma_khach.strip())
-            if ds_k:
+            if ds_k and len(ds_k) > 1 and str(ds_k[0].get("code") or "").upper() != ma_khach.strip().upper():
+                # Sửa 13/12/2026: không khớp đúng mã mà ra nhiều khách → không đoán, báo anh chọn
+                kq.append("? Ra nhiều khách, chưa đối chiếu lịch sử – gõ đúng mã KH: " + ", ".join(
+                    f"[{c.get('code')}] {c.get('name')}" for c in ds_k))
+            elif ds_k:
                 ls = lich_su_mua(ds_k[0], 6)
                 kq.append(f"Khách: [{ds_k[0].get('code')}] {ds_k[0].get('name')} – đã đối chiếu lịch sử 6 tháng")
             else:
