@@ -55,3 +55,24 @@ def test_so_quy(api):
 
 def test_ngay_sai():
     assert main.xuat_so_quy("abc").startswith("Lỗi")
+
+
+def test_so_quy_nhom_thu_chi(monkeypatch):
+    phieu = [
+        {"code": "TT1", "transDate": "2026-11-10T08:00:00", "amount": 100, "isReceipt": True, "cashFlowGroupId": 7,
+         "cashFlowGroupName": "Phiếu thu CHIẾT KHẤU NĂM"},
+        {"code": "TT2", "transDate": "2026-11-10T09:00:00", "amount": 100, "isReceipt": True,
+         "cashGroup": {"id": 9, "name": "Thu tiền khách trả"}},
+        {"code": "TT3", "transDate": "2026-11-10T10:00:00", "amount": 100, "isReceipt": True, "cashFlowGroupId": 5},
+    ]
+    monkeypatch.setattr(main, "goi_api", lambda d, p=None: {"data": [] if (p or {}).get("currentItem") else phieu})
+    kq = json.loads(main.xuat_so_quy("01/11/2026", "30/11/2026"))
+    assert kq["cot"][-1] == "ma_nhom"
+    assert [(d[4], d[13]) for d in kq["dong"]] == [("Phiếu thu CHIẾT KHẤU NĂM", "7"), ("Thu tiền khách trả", "9"), ("", "5")]
+
+
+def test_so_quy_xem_truong(monkeypatch):
+    phieu = [{"code": "TT1", "transDate": "2026-11-10T08:00:00", "amount": 1, "contactNumber": "0900", "cashFlowGroupId": 7}]
+    monkeypatch.setattr(main, "goi_api", lambda d, p=None: {"data": [] if (p or {}).get("currentItem") else phieu})
+    kq = json.loads(main.xuat_so_quy("01/11/2026", "30/11/2026", xem_truong=True))
+    assert "cashFlowGroupId" in kq["truong"] and "contactNumber" not in kq["mau"][0]
