@@ -345,12 +345,19 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
         o_ncc.click()
         o_ncc.fill(viec["ma_ncc"])
         page.wait_for_timeout(2000)
-        goi_y = page.locator(f':text("{viec["ma_ncc"]}"):visible')
-        if goi_y.count() == 0:
+        # Danh sách gợi ý chỉ hiện TÊN + SỐ ĐIỆN THOẠI (không hiện mã NCC): <li suggestion val="Công ty Hanvet">
+        # (HTML thật 14/12/2026). Tìm theo mã thì phải ra đúng 1 gợi ý mới bấm.
+        goi_y = page.locator("li[suggestion]:visible")
+        if goi_y.count() != 1:
             chup(page, tm["anh-chup"], ten + "_khong-thay-ncc")
-            raise LoiPhieu(f"Không tìm thấy NCC {viec['ma_ncc']}. Dừng, chưa lưu.")
-        goi_y.last.click()
+            raise LoiPhieu(f"Tìm NCC {viec['ma_ncc']} ra {goi_y.count()} gợi ý (cần đúng 1). Dừng, chưa lưu.")
+        ten_goi_y = (goi_y.first.get_attribute("val") or goi_y.first.inner_text()).strip()
+        if viec.get("ten_ncc") and viec["ten_ncc"].lower() not in ten_goi_y.lower():
+            chup(page, tm["anh-chup"], ten + "_sai-ncc")
+            raise LoiPhieu(f"Mã {viec['ma_ncc']} ra '{ten_goi_y}', khác tên NCC '{viec['ten_ncc']}'. Dừng, chưa lưu.")
+        goi_y.first.click()
         page.wait_for_timeout(1500)
+        print(f"Đã chọn NCC: {ten_goi_y} ({viec['ma_ncc']})")
 
         # 3. Ghi chú
         if viec.get("ghi_chu"):
