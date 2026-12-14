@@ -105,3 +105,61 @@ def test_doc_so_tien():
     assert main.doc_so_tien("290,000") == 290000
     assert main.doc_so_tien("20541.18") == 20541.18
     assert main.doc_so_tien("450") == 450
+
+
+# ---- Nâng cấp 14/12/2026: chiết khấu, chống trùng cả phiếu đã nhập tay, luôn Kho 21 ----
+
+def test_chiet_khau_dong_va_phieu(kv):
+    # SP000907 giá bảng 305.000, CK 15.000/đv → thực nhập 290.000 (khớp giá cũ); SP000714 giá 18.000 CK 300 → 17.700
+    hang = "SP000714 | 450 | 18.000 | 300\nSP000907 | 24 | 305.000 | 15.000"
+    tong_hang = 450 * 17700 + 24 * 290000
+    kq = main.tao_phieu_nhap_tam("NCC000045", hang, tong_hang - 100_000, chiet_khau_phieu=100_000)
+    assert "XEM TRƯỚC" in kq and kq.count("Khớp") == 2 and "CK phiếu: 100,000" in kq
+    kq = main.tao_phieu_nhap_tam("NCC000045", hang, tong_hang - 100_000, chiet_khau_phieu=100_000, xac_nhan=True)
+    b = kv["post"][0]
+    assert b["discount"] == 100_000
+    assert [(d["productCode"], d["price"], d["discount"]) for d in b["purchaseOrderDetails"]] == [
+        ("SP000714", 18000, 300), ("SP000907", 305000, 15000)]
+    assert "ĐÃ LƯU TẠM" in kq
+
+
+def test_chiet_khau_phan_tram():
+    d = main.doc_danh_sach_nhap("SP000907 | 24 | 300.000 | 5%")[0]
+    assert d["ck"] == 15000 and d["gia_net"] == 285000
+    with pytest.raises(ValueError):
+        main.doc_danh_sach_nhap("SP000907 | 24 | 300.000 | 400.000")
+
+
+def test_tong_phai_tru_chiet_khau(kv):
+    hang = "SP000714 | 450 | 18.000 | 300"
+    kq = main.tao_phieu_nhap_tam("NCC000045", hang, 450 * 18000, xac_nhan=True)  # ghi tổng trước CK → dừng
+    assert kq.startswith("⛔") and not kv["post"]
+
+
+def test_luon_kho_21(kv):
+    main.tao_phieu_nhap_tam("NCC000045", HANG, 17_721_000, xac_nhan=True)
+    assert kv["post"][0]["branchId"] == 7  # "Tô Hiệu" = Kho 21, không phải "Kho 21 Tô Hiệu" (id 8)
+    with pytest.raises(TypeError):
+        main.tao_phieu_nhap_tam("NCC000045", HANG, 17_721_000, chi_nhanh="Kho kế hoạch (gửi công ty)")
+
+
+def test_chong_trung_phieu_da_nhap_tay(kv):
+    nhap_tay = {"id": 3, "code": "PN004390", "supplierId": 45, "status": 3, "total": 17_721_000,
+                "purchaseDate": HOM_NAY.isoformat(), "description": "",
+                "purchaseOrderDetails": [{"productCode": "SP000714", "price": 17700, "quantity": 450}]}
+    DA_NHAP.insert(0, nhap_tay)
+    try:
+        kq = main.tao_phieu_nhap_tam("NCC000045", HANG, 17_721_000, xac_nhan=True)
+        assert "PN004390" in kq and "đã nhập hàng" in kq and "cùng tổng" in kq and not kv["post"]
+        kq = main.tao_phieu_nhap_tam("NCC000045", HANG, 17_721_000, xac_nhan=True, bo_qua_trung=True)
+        assert kv["post"]
+    finally:
+        DA_NHAP.remove(nhap_tay)
+
+
+def test_chong_trung_cung_hang_va_ghi_chu(kv):
+    kv["tam"] = [{"code": "PN004398", "supplierId": 45, "status": 1, "total": 1, "purchaseDate": HOM_NAY.isoformat(),
+                  "description": "Nhập theo Bảng kê Hanvet 13/12",
+                  "purchaseOrderDetails": [{"productCode": "SP000714", "quantity": 450}]}]
+    kq = main.tao_phieu_nhap_tam("NCC000045", "SP000714 | 450 | 17.700", 7_965_000, ghi_chu="Bảng kê Hanvet 13/12")
+    assert "PN004398" in kq and "cùng mã hàng và số lượng" in kq and "ghi chú trùng số bảng kê" in kq
