@@ -189,14 +189,37 @@ def test_cong_cu_da_dang_ky():
 
 
 def test_server_chi_doc_kiotviet():
-    """Chỉ được POST để xin token; mọi lệnh gọi KiotViet khác phải là GET."""
+    """Ghi KiotViet chỉ ở 2 chỗ anh An duyệt 14/12/2026: tao_phieu_nhap_tam (POST /purchaseorders, phiếu tạm) và
+    hoan_thanh_phieu_nhap (PUT /purchaseorders/{id}). Không DELETE/PATCH. POST khác chỉ để xin token."""
     cay = ast.parse(Path(main.__file__).read_text(encoding="utf-8"))
-    for nut in ast.walk(cay):
-        if isinstance(nut, ast.Call) and isinstance(nut.func, ast.Attribute) \
-                and isinstance(nut.func.value, ast.Name) and nut.func.value.id == "requests":
-            assert nut.func.attr in ("get", "post"), nut.func.attr
-            if nut.func.attr == "post":
-                assert ast.unparse(nut.args[0]) == "TOKEN_URL"
+    ham = {n.name: n for n in ast.walk(cay) if isinstance(n, ast.FunctionDef)}
+    for ten, fn in ham.items():
+        for nut in ast.walk(fn):
+            if isinstance(nut, ast.Call) and isinstance(nut.func, ast.Attribute) \
+                    and isinstance(nut.func.value, ast.Name) and nut.func.value.id == "requests":
+                assert nut.func.attr in ("get", "post", "put"), nut.func.attr
+                if nut.func.attr == "put":
+                    assert ten == "_goi_ghi"
+                if nut.func.attr == "post":
+                    if ten == "_goi_ghi":
+                        assert ast.unparse(nut.args[0]) == "f'{API_URL}{duong_dan}'"
+                    else:
+                        assert ten == "get_access_token" and ast.unparse(nut.args[0]) == "TOKEN_URL"
+            if isinstance(nut, ast.Call) and isinstance(nut.func, ast.Name):
+                if nut.func.id == "_goi_ghi":
+                    assert ten in ("goi_api_post", "goi_api_put"), ten
+                if nut.func.id == "goi_api_post":
+                    assert ten == "tao_phieu_nhap_tam", ten
+                    assert ast.unparse(nut.args[0]) == "'/purchaseorders'"
+                if nut.func.id == "goi_api_put":
+                    assert ten == "hoan_thanh_phieu_nhap", ten
+                    assert ast.unparse(nut.args[0]) == "f\"/purchaseorders/{pn['id']}\""
+    assert "'isDraft': True" in ast.unparse(ham["tao_phieu_nhap_tam"])
+
+
+def test_chi_hai_cong_cu_ghi():
+    ghi = sorted(t.name for t in asyncio.run(main.mcp.list_tools()) if not t.annotations.readOnlyHint)
+    assert ghi == ["hoan_thanh_phieu_nhap", "tao_phieu_nhap_tam"]
 
 
 def test_in_mau(api, capsys):

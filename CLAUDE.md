@@ -34,6 +34,16 @@ Claude đọc file này mỗi khi mở repo `kiotviet-mcp`. Áp dụng cho code,
 
 ## Bảo mật và an toàn dữ liệu
 
-- MCP Server chỉ **đọc** KiotViet (GET), không thêm/sửa/xoá.
+- MCP Server chỉ **đọc** KiotViet (GET). **Ngoại lệ** (anh An duyệt 14/12/2026), chỉ cho phiếu nhập hàng NCC:
+  - `tao_phieu_nhap_tam`: tạo phiếu nhập ở trạng thái **Phiếu tạm** (POST /purchaseorders, `isDraft`).
+  - `hoan_thanh_phieu_nhap`: điền lô/hạn dùng và **hoàn thành** một phiếu tạm (PUT /purchaseorders/{id}).
+  - Không xoá phiếu, không sửa phiếu đã hoàn thành, không sửa số lượng/đơn giá.
+
+## Quy trình nhập hàng NCC (anh An chốt 14/12/2026)
+
+1. Anh gửi bảng kê/đơn nhập → kiểm số học, gọi `tao_phieu_nhap_tam` với `xac_nhan=False` (xem trước, so giá phiếu nhập gần nhất của NCC). **Lệch giá → dừng, báo anh giá cũ/giá mới**, không làm phiếu. Khớp → `xac_nhan=True` (Lưu tạm). Chi nhánh "Tô Hiệu" = nhập vào Kho 21.
+2. Anh gửi **ảnh lô/hạn dùng** trên bao bì → trợ lý tự đọc ảnh, lập bảng `mã hàng | số lô | hạn dùng`, đưa anh xác nhận. Chữ mờ/không chắc → hỏi anh, không đoán.
+3. Anh nói **DUYỆT** phiếu nào → gọi `hoan_thanh_phieu_nhap` (xem trước rồi `xac_nhan=True`) để hoàn thành cho bán được. Món chưa có lô từ ảnh: lấy **lô của phiếu nhập gần nhất** (`cach_chon_lo="gan_nhat"`, mặc định) hoặc **lô hạn dùng lâu nhất** (`"han_lau_nhat"`); không có thì hỏi anh.
+4. Công cụ ghi lô vào phiếu tạm trước, đọc lại; KiotViet không giữ lô thì dừng (phiếu vẫn tạm), báo anh em nhập lô tay theo bảng. Xong báo mã phiếu, trạng thái, tổng tiền, lô từng dòng.
 - Không ghi `KIOTVIET_CLIENT_ID`, `KIOTVIET_CLIENT_SECRET` vào code hay commit; chỉ đặt trên Render.
 - Server đang chạy: `https://kiotviet-mcp.onrender.com` (cổng MCP: `/mcp`, kiểu SSE).

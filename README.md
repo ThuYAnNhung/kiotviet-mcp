@@ -190,6 +190,19 @@ Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"*, *"Khách 0912xxxxx
 
 Xem nhật ký lỗi: Render → service → tab **Logs**.
 
+### 1.6b. Công cụ ghi duy nhất: `tao_phieu_nhap_tam` (14/12/2026)
+
+Tạo phiếu nhập hàng NCC ở trạng thái **Phiếu tạm** (như bấm "Lưu tạm"). Không hoàn thành, không sửa/xoá phiếu.
+
+- `danh_sach_hang`: mỗi dòng `mã hàng | số lượng | đơn giá nhập`; `tong_tien`: tổng trên bảng kê NCC để đối chiếu.
+- Mặc định `xac_nhan=False` = chỉ xem trước. Dừng, không tạo khi: tổng lệch bảng kê; giá lệch phiếu nhập gần nhất của NCC (trừ khi `chap_nhan_gia_moi=True`); đã có phiếu tạm cùng NCC, cùng tổng trong 3 ngày.
+- Sau khi tạo, đọc lại phiếu từ KiotViet, báo mã phiếu, trạng thái, tổng tiền, từng dòng.
+- Lô/hạn dùng: tạo phiếu không kèm lô. Khi anh An duyệt, dùng `hoan_thanh_phieu_nhap`.
+
+### 1.6c. `hoan_thanh_phieu_nhap` (14/12/2026)
+
+Điền lô/hạn dùng và hoàn thành một **phiếu tạm** khi anh An duyệt. Lô lấy theo `lo_han` (anh gửi, ví dụ bóc từ ảnh bao bì), còn lại tự chọn lô phiếu nhập gần nhất hoặc lô hạn dùng lâu nhất (bỏ lô "gửi công ty"). Tài liệu Public API ghi phiếu nhập chưa hỗ trợ hàng lô/date, nên công cụ ghi lô vào phiếu tạm trước và đọc lại; KiotViet không giữ lô thì dừng, phiếu vẫn là phiếu tạm.
+
 ### 1.7. Các lỗi đã sửa và còn lại trong main.py
 
 Đã sửa (06/12/2026). Server **chỉ đọc** dữ liệu KiotViet, không thêm, sửa hay xoá gì:
@@ -213,7 +226,7 @@ Còn lại, chưa gấp:
 
 ### 1.8. Chạy test
 
-Test giả lập KiotViet (không cần mã kết nối, không gọi KiotViet thật), kiểm tra cả việc server **chỉ đọc** (chỉ POST để xin token, mọi lệnh khác là GET):
+Test giả lập KiotViet (không cần mã kết nối, không gọi KiotViet thật), kiểm tra cả việc server **chỉ đọc** (POST chỉ để xin token và để `tao_phieu_nhap_tam` tạo **phiếu tạm** nhập hàng; PUT chỉ trong `hoan_thanh_phieu_nhap`; không DELETE; mọi lệnh khác là GET):
 
 ```bash
 pip install -r requirements.txt pytest
