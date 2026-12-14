@@ -16,6 +16,7 @@ Chạy:
     python nhap_phieu.py --thu           # làm 1 phiếu nhưng DỪNG trước Lưu tạm, để anh xem màn hình
     python nhap_phieu.py                 # làm hết phiếu đang chờ rồi thoát
     python nhap_phieu.py --theo-doi      # chạy liên tục, 2 phút xem thư mục 1 lần
+    python nhap_phieu.py --kiem-file     # chỉ nhập thử các file trong thu-file/ (KHÔNG làm phiếu, không lưu)
 """
 from __future__ import annotations
 
@@ -455,6 +456,75 @@ def lam_tat_ca(ch: dict, chi_thu: bool) -> int:
     return len(ds)
 
 
+def kiem_file(ch: dict) -> int:
+    """KIỂM FILE (không làm phiếu, không chọn NCC, không lưu): lần lượt nhập từng file trong <thu_muc_goc>/thu-file/
+    vào màn hình Nhập hàng, ghi KiotViet nhận hay chê, rồi đóng trang. Dùng để tìm vì sao KiotViet báo
+    "Tệp tin không đúng định dạng" (14/12/2026: file 16:04 nhận, file 16:18 bị chê). Kết quả ghi vào thu-file/ket-qua.txt."""
+    goc = Path(ch["thu_muc_goc"]).expanduser()
+    tm = thu_muc(goc)
+    thu = goc / "thu-file"
+    thu.mkdir(parents=True, exist_ok=True)
+    ds = sorted(thu.glob("*.xlsx"))
+    if not ds:
+        print(f"Không có file nào trong {thu}.")
+        return 0
+    chu = ch["chu_tren_web"]
+    pw, ctx = mo_chrome(ch)
+    dong_kq = []
+    try:
+        for xlsx in ds:
+            ten = "kiem_" + xlsx.stem
+            page = ctx.new_page()
+            try:
+                ma = [d["ma"] for d in doc_file_excel(xlsx)]
+                page.goto(ch["dia_chi_nhap_hang"], wait_until="domcontentloaded")
+                cho_yen(page)
+                if dang_o_trang_dang_nhap(page):
+                    raise LoiPhieu("KiotViet đang đòi đăng nhập. Chạy: python3 nhap_phieu.py --dang-nhap")
+                page.wait_for_timeout(2000)
+                if bo_qua_ban_nhap(page):
+                    cho_yen(page)
+                chon_kho(page, chu, tm, ten)
+                try:
+                    with page.expect_file_chooser(timeout=8000) as fc:
+                        page.locator(".k-upload-button:visible").first.click(timeout=5000)
+                    fc.value.set_files(str(xlsx))
+                except Exception:
+                    page.locator("input#files[type=file]").first.set_input_files(str(xlsx))
+                kq = "KHÔNG PHẢN ỨNG (không báo lỗi, hàng không vào bảng)"
+                for _ in range(20):
+                    page.wait_for_timeout(1000)
+                    chon_kho(page, chu, tm, ten)
+                    nut_th = nhin_thay(page, chu["nut_thuc_hien"])
+                    if nut_th.count():
+                        nut_th.last.click(timeout=10000)
+                    if page.locator(':text("không đúng định dạng"):visible').count():
+                        kq = "BỊ CHÊ: tệp tin không đúng định dạng"
+                        break
+                    van_ban = page.inner_text("body")
+                    vao = [m for m in ma if m in van_ban]
+                    if len(vao) == len(ma):
+                        kq = f"NHẬN: {len(vao)}/{len(ma)} mã vào bảng"
+                        break
+                    if vao:
+                        kq = f"NHẬN MỘT PHẦN: {len(vao)}/{len(ma)} mã ({', '.join(vao)})"
+                chup(page, tm["anh-chup"], ten)
+            except LoiPhieu as e:
+                kq = f"LỖI: {e}"
+            except Exception as e:
+                kq = f"LỖI TRÌNH DUYỆT: {str(e).splitlines()[0][:200]}"
+            finally:
+                page.close()          # không lưu gì, bỏ trang
+            dong = f"{xlsx.name}: {kq}"
+            print(dong)
+            dong_kq.append(dong)
+    finally:
+        ctx.close()
+        pw.stop()
+    (thu / "ket-qua.txt").write_text(f"{datetime.now():%d/%m/%Y %H:%M}\n" + "\n".join(dong_kq) + "\n", encoding="utf-8")
+    return len(ds)
+
+
 def dang_nhap(ch: dict) -> None:
     pw, ctx = mo_chrome(ch)
     page = ctx.new_page()
@@ -470,10 +540,15 @@ def main(argv=None) -> None:
     ap.add_argument("--dang-nhap", action="store_true", help="mở Chrome riêng để đăng nhập KiotViet lần đầu")
     ap.add_argument("--thu", action="store_true", help="làm 1 phiếu, dừng trước Lưu tạm")
     ap.add_argument("--theo-doi", action="store_true", help="chạy liên tục")
+    ap.add_argument("--kiem-file", action="store_true", help="chỉ nhập thử các file trong thu-file/, không lưu")
     a = ap.parse_args(argv)
     ch = doc_cau_hinh()
     if a.dang_nhap:
         return dang_nhap(ch)
+    if a.kiem_file:
+        kiem_file(ch)
+        print("Xong kiểm file. Kết quả ở thu-file/ket-qua.txt")
+        return
     if not a.theo_doi:
         n = lam_tat_ca(ch, a.thu)
         print("Không có phiếu nào đang chờ." if n == 0 else "Xong.")
