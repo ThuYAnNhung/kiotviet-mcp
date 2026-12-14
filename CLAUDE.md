@@ -38,6 +38,7 @@ Claude đọc file này mỗi khi mở repo `kiotviet-mcp`. Áp dụng cho code,
   - `tao_phieu_nhap_tam`: tạo phiếu nhập ở trạng thái **Phiếu tạm** (POST /purchaseorders, `isDraft`).
   - `hoan_thanh_phieu_nhap`: điền lô/hạn dùng và **hoàn thành** một phiếu tạm (PUT /purchaseorders/{id}).
   - Không xoá phiếu, không sửa phiếu đã hoàn thành, không sửa số lượng/đơn giá.
+  - **Cả 2 công cụ này đang TẮT** (anh An duyệt 14/12/2026): server không đăng ký chúng trừ khi đặt `MCP_CONG_CU_GHI=1` trên Render. Trợ lý không thấy công cụ thì không tự bật, báo anh.
 
 ## Quy trình nhập hàng NCC (anh An chốt 14/12/2026)
 

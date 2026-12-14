@@ -176,9 +176,13 @@ def cong_cu(fn):
     return _dang_ky(fn, chi_doc=True)
 
 
+# Công tắc công cụ GHI: mặc định TẮT (anh An duyệt tắt 14/12/2026). Muốn bật lại: đặt MCP_CONG_CU_GHI=1 trên Render.
+CHO_GHI = os.getenv("MCP_CONG_CU_GHI", "").strip() == "1"
+
+
 def cong_cu_ghi(fn):
-    """Đăng ký công cụ MCP có GHI KiotViet. Chỉ tao_phieu_nhap_tam và hoan_thanh_phieu_nhap (anh An duyệt 14/12/2026)."""
-    return _dang_ky(fn, chi_doc=False)
+    """Công cụ MCP có GHI KiotViet (tao_phieu_nhap_tam, hoan_thanh_phieu_nhap): chỉ đăng ký khi CHO_GHI bật."""
+    return _dang_ky(fn, chi_doc=False) if CHO_GHI else fn
 
 
 def so(x) -> str:
@@ -2179,11 +2183,18 @@ async def health_check():
 #   - Trong địa chỉ:   https://kiotviet-mcp.onrender.com/mcp?key=<MÃ>
 #   - Trong header:    Authorization: Bearer <MÃ>  hoặc  X-API-Key: <MÃ>  (Claude Code, Inspector)
 # Chưa đặt MCP_API_KEY thì server vẫn mở như cũ (log có cảnh báo).
+# Chế độ chuyển tiếp (MCP_CHUYEN_TIEP=1): địa chỉ có mã và địa chỉ cũ không mã CÙNG chạy, để đổi dần từng nơi.
+# Mã sai vẫn bị chặn (thử địa chỉ mới biết ngay đúng/sai). Đổi xong thì XOÁ biến này để khoá hẳn.
 # Trang "/" (GET/HEAD) vẫn mở để Render kiểm tra sống. Lệnh gửi lên /messages không cần mã: nó kèm session_id
 # ngẫu nhiên, chỉ ai đã mở được /mcp (có mã) mới nhận được.
 MCP_API_KEY = os.getenv("MCP_API_KEY", "").strip()
 if not MCP_API_KEY:
     print("CẢNH BÁO: chưa đặt MCP_API_KEY: ai biết địa chỉ /mcp đều tra được tồn kho và công nợ.")
+
+
+CHUYEN_TIEP = os.getenv("MCP_CHUYEN_TIEP", "").strip() == "1"
+if MCP_API_KEY and CHUYEN_TIEP:
+    print("CẢNH BÁO: đang ở chế độ chuyển tiếp (MCP_CHUYEN_TIEP=1): địa chỉ cũ không mã vẫn vào được.")
 
 
 def _dung_ma(ma: str) -> bool:
@@ -2215,7 +2226,8 @@ def khoa_bang_ma(inner):
                     if co_ma:  # bỏ phần /k/<MÃ> rồi chuyển tiếp như bình thường
                         scope = dict(scope, path="/" + phan[3], raw_path=("/" + phan[3]).encode())
                 else:
-                    co_ma = _dung_ma(_ma_tu_yeu_cau(scope))
+                    ma = _ma_tu_yeu_cau(scope)
+                    co_ma = _dung_ma(ma) or (CHUYEN_TIEP and not ma)
                 if not co_ma:
                     await JSONResponse({"error": "Thiếu hoặc sai mã khoá"}, status_code=401)(scope, receive, send)
                     return

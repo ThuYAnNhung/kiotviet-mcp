@@ -192,6 +192,8 @@ Xem nhật ký lỗi: Render → service → tab **Logs**.
 
 ### 1.6b. Công cụ ghi duy nhất: `tao_phieu_nhap_tam` (14/12/2026)
 
+> Cả 2 công cụ ghi (mục 1.6b, 1.6c) **mặc định TẮT**. Muốn bật: đặt `MCP_CONG_CU_GHI=1` trên Render.
+
 Tạo phiếu nhập hàng NCC ở trạng thái **Phiếu tạm** (như bấm "Lưu tạm"). Không hoàn thành, không sửa/xoá phiếu.
 
 - `danh_sach_hang`: mỗi dòng `mã hàng | số lượng | đơn giá nhập | chiết khấu 1 đơn vị` (cột chiết khấu không bắt buộc, ghi tiền như `2.000` hoặc `%` như `5%`); `chiet_khau_phieu`: chiết khấu tổng phiếu; `tong_tien`: tổng **phải trả** trên bảng kê NCC (sau mọi chiết khấu) để đối chiếu.
@@ -364,4 +366,5 @@ Ra kèm `vaq-nano_6-video.srt`. Video không có nhạc: chọn nhạc miễn ph
 - Cổng `/mcp` khoá bằng biến `MCP_API_KEY` (đặt trên Render → Environment). Chưa đặt thì server mở, ai biết địa chỉ đều tra được tồn kho và công nợ.
   Khi đã đặt, dán vào trợ lý địa chỉ **`https://kiotviet-mcp.onrender.com/k/<MÃ>/mcp`** (hoặc `/mcp?key=<MÃ>`; Claude Code/Inspector dùng header `Authorization: Bearer <MÃ>`). Cả Streamable HTTP và SSE đều dùng được. Trang `/` vẫn mở để Render kiểm tra sống.
   Mã nên là chuỗi ngẫu nhiên dài (vd. tạo bằng `python3 -c "import secrets;print(secrets.token_urlsafe(32))"`). Lộ mã thì đổi `MCP_API_KEY` trên Render rồi dán địa chỉ mới vào trợ lý. Đã tắt access log để mã không lọt vào Logs.
+- Đổi sang khoá mà không đứt việc đang chạy: đặt thêm `MCP_CHUYEN_TIEP=1` cùng lúc với `MCP_API_KEY` (địa chỉ cũ và mới cùng chạy, mã sai vẫn bị chặn). Đổi xong địa chỉ ở mọi nơi thì **xoá** `MCP_CHUYEN_TIEP`.
 - Lỡ để lộ Client Secret: vào KiotViet → Thiết lập kết nối API → tạo mã mới, cập nhật lại trên Render.

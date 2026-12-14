@@ -217,9 +217,9 @@ def test_server_chi_doc_kiotviet():
     assert "'isDraft': True" in ast.unparse(ham["tao_phieu_nhap_tam"])
 
 
-def test_chi_hai_cong_cu_ghi():
+def test_mac_dinh_khong_co_cong_cu_ghi():
     ghi = sorted(t.name for t in asyncio.run(main.mcp.list_tools()) if not t.annotations.readOnlyHint)
-    assert ghi == ["hoan_thanh_phieu_nhap", "tao_phieu_nhap_tam"]
+    assert ghi == []  # công tắc MCP_CONG_CU_GHI mặc định tắt (bật: xem test_khoa_va_cong_tac.py)
 
 
 def test_in_mau(api, capsys):
