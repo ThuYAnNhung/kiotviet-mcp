@@ -204,43 +204,67 @@ def chup(page, thu_muc_anh: Path, ten: str) -> Path:
     return p
 
 
+def _thay_kho(page, ten_kho: str) -> bool:
+    return page.locator(f':text-is("{ten_kho}"):visible').count() > 0
+
+
 def chon_kho(page, chu: dict, tm: dict, ten: str) -> bool:
     """KiotViet hỏi "Chọn kho hàng" (Chi nhánh Tô Hiệu, Kho hàng: Chọn kho) trước khi tạo phiếu → chọn Kho 21.
-    Trả True nếu đã chọn, False nếu không có hộp này."""
-    hop = page.get_by_text(chu["hop_chon_kho"], exact=True)
-    if hop.count() == 0 or not hop.first.is_visible():
+    Ô chọn của KiotViet là <select> ẨN + ô hiển thị riêng (thử thật 14/12/2026), nên thử lần lượt:
+    (1) đặt giá trị cho <select> ẩn có lựa chọn Kho 21 (force); (2) bấm ô hiển thị "Chọn kho" rồi bấm "Kho 21 Tô Hiệu";
+    (3) bấm ô rồi gõ tên kho + Enter. Trả True nếu đã chọn, False nếu không có hộp này."""
+    hop = page.locator(f':text-is("{chu["hop_chon_kho"]}"):visible')
+    if hop.count() == 0:
         return False
-    # Khung hộp thoại = phần tử nhỏ nhất chứa cả tiêu đề và nút Xác nhận
-    o = page.locator("div").filter(has_text=chu["hop_chon_kho"]).filter(
-        has=page.get_by_role("button", name=chu["nut_xac_nhan"])).last
-    ok = False
-    try:
-        chon = o.locator("select")
-        if chon.count():
-            chon.first.select_option(label=chu["ten_kho"], timeout=5000)
-            ok = True
-        else:
-            o.get_by_text(re.compile(r"^\s*Chọn kho\s*$")).last.click(timeout=5000)
-            page.wait_for_timeout(800)
-            muc = page.get_by_text(chu["ten_kho"], exact=True)
-            if muc.count() == 0:
-                page.keyboard.type(chu["ten_kho"], delay=50)   # ô chọn có ô gõ tìm
+    kho = chu["ten_kho"]
+    loi = []
+
+    def cach_select():
+        for i in range(page.locator("select").count()):
+            sel = page.locator("select").nth(i)
+            nhan = sel.evaluate("e => Array.from(e.options).map(o => o.text.trim())")
+            if kho in nhan:
+                sel.select_option(label=kho, force=True, timeout=5000)
                 page.wait_for_timeout(800)
-                muc = page.get_by_text(chu["ten_kho"], exact=True)
-            if muc.count():
-                muc.last.click(timeout=5000)
+                if _thay_kho(page, kho):
+                    return True
+        return False
+
+    def cach_bam():
+        o = page.locator(':text-is("Chọn kho"):visible').last
+        o.click(timeout=5000)
+        page.wait_for_timeout(800)
+        muc = page.locator(f':text-is("{kho}"):visible')
+        if muc.count() == 0:
+            return False
+        muc.last.click(timeout=5000)
+        page.wait_for_timeout(800)
+        return _thay_kho(page, kho)
+
+    def cach_go():
+        page.locator(':text-is("Chọn kho"):visible').last.click(timeout=5000)
+        page.keyboard.type(kho, delay=40)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(800)
+        return _thay_kho(page, kho)
+
+    ok = False
+    for cach in (cach_select, cach_bam, cach_go):
+        try:
+            if cach():
                 ok = True
-    except Exception as e:
-        print(f"Chọn kho chưa được: {e}")
+                break
+        except Exception as e:
+            loi.append(f"{cach.__name__}: {str(e).splitlines()[0][:150]}")
     if not ok:
         chup(page, tm["anh-chup"], ten + "_khong-chon-duoc-kho")
-        raise LoiPhieu(f"Không chọn được '{chu['ten_kho']}' trong hộp Chọn kho hàng. Dừng (đã lưu ảnh + HTML).")
-    page.wait_for_timeout(500)
-    o.get_by_role("button", name=chu["nut_xac_nhan"]).first.click(timeout=5000)
+        raise LoiPhieu(f"Không chọn được '{kho}' trong hộp Chọn kho hàng ({'; '.join(loi) or 'không thấy lựa chọn'}). "
+                       "Dừng (đã lưu ảnh + HTML).")
+    page.locator(f'button:has-text("{chu["nut_xac_nhan"]}"):visible').last.click(timeout=5000)
     page.wait_for_timeout(1500)
-    if hop.count() and hop.first.is_visible():
+    if page.locator(f':text-is("{chu["hop_chon_kho"]}"):visible').count():
         chup(page, tm["anh-chup"], ten + "_chua-chon-duoc-kho")
-        raise LoiPhieu("Chưa chọn được Kho 21 trong hộp Chọn kho hàng. Dừng.")
+        raise LoiPhieu("Đã chọn kho nhưng hộp Chọn kho hàng chưa đóng. Dừng.")
     return True
 
 
