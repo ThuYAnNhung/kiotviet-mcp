@@ -45,7 +45,9 @@ Sổ tay vận hành: https://claude.ai/artifact/W249DqdJvof5fhdWBLiaY4 (mục 6
 - Giảm 5–8%: tính theo số lượng để khích khách lấy thêm, chỉ mời khi đơn khoảng 2 triệu trở lên; mức cụ thể anh duyệt.
 
 ## Còn chờ anh
-- Web thuyannhung.com: trang Phương thức thanh toán còn chữ mẫu tài khoản ngân hàng; trang Vận chuyển hiện mã HTML thô.
+- ✅ XONG 14/12 22:52: Web thuyannhung.com đã sửa 2 trang (id 93 Vận chuyển: hết mã HTML thô, bỏ tinh bò, số 0988 370 387; id 95 Thanh toán: TK TPBank HKD THUOC THU Y AN NHUNG 84519999999, KHÔNG dùng TK cá nhân; bỏ "duy nhất"). Bản cũ lưu trên Mac ở web_sua/sao_luu/. WordPress: tên "An", mật khẩu ứng dụng lưu WP_TEN_DANG_NHAP / WP_MAT_KHAU_UD trong .env Mac (nhập bằng `bash agent/mac/nhap_wordpress_hop_thoai.sh`: hộp thoại, anh chỉ dán). Sửa trang: `.venv/bin/python agent/mac/sua_trang_web.py [--ghi]`.
+- Anh đã dán mật khẩu chính wp-admin vào chat 14/12 → nhắc anh ĐỔI mật khẩu chính.
+- Agent Gmail trên Mac (kiểm 14/12): chỉ giữ đồng bộ sản phẩm 0h11 + sao lưu 0h47; lệnh email gần như không dùng; trả lời khách FB/Zalo OA chưa từng nhận tin (0 webhook) và TRÙNG với tác vụ "Tin nhắn chờ anh" → không bật, bỏ việc thử duyệt.
 - Mật khẩu ứng dụng Gmail đã lộ trong chat: thu hồi, tạo mới, chạy `bash agent/mac/nhap_gmail.sh`.
 - ✅ XONG 07/12: 2 tệp sửa dở trên Mac (dieu_khien.py: thư báo cáo [An Nhung] bỏ qua im lặng; test_gmail.py) đã lên nhánh (ebecfdc), Mac đã gộp và khởi động lại agent. Thêm tests/conftest.py (chặn kiểm thử gửi thư thật). Anh chốt: thư anh trả lời vào báo cáo tự động → agent bỏ qua, không ghi nhận.
 
