@@ -189,14 +189,31 @@ def test_cong_cu_da_dang_ky():
 
 
 def test_server_chi_doc_kiotviet():
-    """Chỉ được POST để xin token; mọi lệnh gọi KiotViet khác phải là GET."""
+    """Chỉ được POST để xin token, và POST /purchaseorders DUY NHẤT trong tao_phieu_nhap_tam (phiếu tạm,
+    anh An duyệt 14/12/2026). Không PUT/DELETE/PATCH. Mọi lệnh gọi KiotViet khác phải là GET."""
     cay = ast.parse(Path(main.__file__).read_text(encoding="utf-8"))
-    for nut in ast.walk(cay):
-        if isinstance(nut, ast.Call) and isinstance(nut.func, ast.Attribute) \
-                and isinstance(nut.func.value, ast.Name) and nut.func.value.id == "requests":
-            assert nut.func.attr in ("get", "post"), nut.func.attr
-            if nut.func.attr == "post":
-                assert ast.unparse(nut.args[0]) == "TOKEN_URL"
+    ham = {n.name: n for n in ast.walk(cay) if isinstance(n, ast.FunctionDef)}
+    for ten, fn in ham.items():
+        for nut in ast.walk(fn):
+            if isinstance(nut, ast.Call) and isinstance(nut.func, ast.Attribute) \
+                    and isinstance(nut.func.value, ast.Name) and nut.func.value.id == "requests":
+                assert nut.func.attr in ("get", "post"), nut.func.attr
+                if nut.func.attr == "post":
+                    if ten == "goi_api_post":
+                        assert ast.unparse(nut.args[0]) == "f'{API_URL}{duong_dan}'"
+                    else:
+                        assert ten == "get_access_token" and ast.unparse(nut.args[0]) == "TOKEN_URL"
+            if isinstance(nut, ast.Call) and isinstance(nut.func, ast.Name) and nut.func.id == "goi_api_post":
+                assert ten == "tao_phieu_nhap_tam", ten
+                assert ast.unparse(nut.args[0]) == "'/purchaseorders'"
+    # body luôn là phiếu tạm
+    nguon = ast.unparse(ham["tao_phieu_nhap_tam"])
+    assert "'isDraft': True" in nguon
+
+
+def test_chi_mot_cong_cu_ghi():
+    ghi = [t.name for t in asyncio.run(main.mcp.list_tools()) if not t.annotations.readOnlyHint]
+    assert ghi == ["tao_phieu_nhap_tam"]
 
 
 def test_in_mau(api, capsys):

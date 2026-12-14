@@ -34,6 +34,7 @@ Claude đọc file này mỗi khi mở repo `kiotviet-mcp`. Áp dụng cho code,
 
 ## Bảo mật và an toàn dữ liệu
 
-- MCP Server chỉ **đọc** KiotViet (GET), không thêm/sửa/xoá.
+- MCP Server chỉ **đọc** KiotViet (GET), không sửa/xoá. **Ngoại lệ duy nhất** (anh An duyệt 14/12/2026): công cụ `tao_phieu_nhap_tam` được tạo phiếu nhập hàng ở trạng thái **Phiếu tạm** (POST /purchaseorders, `isDraft`). Không bao giờ hoàn thành, sửa hay xoá phiếu.
+- Dùng `tao_phieu_nhap_tam`: gọi trước với `xac_nhan=False` (xem trước, so giá phiếu nhập gần nhất của NCC), đưa anh xem; lệch giá thì **dừng, báo giá cũ/mới**; anh đồng ý mới gọi `xac_nhan=True`. Lô/hạn dùng anh em bổ sung trên KiotViet. Chi nhánh "Tô Hiệu" = nhập vào Kho 21.
 - Không ghi `KIOTVIET_CLIENT_ID`, `KIOTVIET_CLIENT_SECRET` vào code hay commit; chỉ đặt trên Render.
 - Server đang chạy: `https://kiotviet-mcp.onrender.com` (cổng MCP: `/mcp`, kiểu SSE).

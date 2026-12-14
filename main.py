@@ -51,7 +51,9 @@ RETAILER = os.getenv("KIOTVIET_RETAILER", "")
 TOKEN_URL = "https://id.kiotviet.vn/connect/token"
 API_URL = "https://public.kiotapi.com"  # Public API KiotViet (bán lẻ)
 
-# Server CHỈ ĐỌC dữ liệu KiotViet (GET), không thêm/sửa/xoá gì.
+# Server CHỈ ĐỌC dữ liệu KiotViet (GET), không sửa/xoá gì. Ngoại lệ duy nhất (anh An duyệt 14/12/2026):
+# công cụ tao_phieu_nhap_tam được POST /purchaseorders để tạo phiếu nhập ở trạng thái PHIẾU TẠM (isDraft),
+# không bao giờ hoàn thành phiếu, không sửa/xoá phiếu nào.
 
 # Token sống ~24 giờ: giữ lại dùng chung, chỉ xin mới khi sắp hết hạn hoặc bị từ chối (401).
 _token = {"value": None, "het_han": 0.0}
@@ -153,18 +155,28 @@ def goi_api(duong_dan: str, params: dict | None = None):
         return data
 
 
-def cong_cu(fn):
-    """Đăng ký công cụ MCP, chạy ở luồng riêng: gọi KiotViet lâu cũng không chặn server
-    (nếu chặn, Render tưởng server chết và khởi động lại -> 502)."""
+def _dang_ky(fn, chi_doc: bool):
     @functools.wraps(fn)
     async def chay(*args, **kwargs):
         return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs))
 
-    # Mọi công cụ chỉ ĐỌC KiotViet: gắn nhãn để Gemini/Claude không xếp vào nhóm "Ghi / xoá".
+    # Công cụ chỉ ĐỌC: gắn nhãn để Gemini/Claude không xếp vào nhóm "Ghi / xoá".
+    # Công cụ GHI (chỉ tạo phiếu tạm): gắn nhãn ghi, không phá dữ liệu, không lặp lại được.
     mcp.add_tool(chay, name=fn.__name__, description=fn.__doc__,
-                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
-                                             idempotentHint=True, openWorldHint=True))
+                 annotations=ToolAnnotations(readOnlyHint=chi_doc, destructiveHint=False,
+                                             idempotentHint=chi_doc, openWorldHint=True))
     return fn
+
+
+def cong_cu(fn):
+    """Đăng ký công cụ MCP CHỈ ĐỌC, chạy ở luồng riêng: gọi KiotViet lâu cũng không chặn server
+    (nếu chặn, Render tưởng server chết và khởi động lại -> 502)."""
+    return _dang_ky(fn, chi_doc=True)
+
+
+def cong_cu_ghi(fn):
+    """Đăng ký công cụ MCP có GHI KiotViet. Chỉ dùng cho tao_phieu_nhap_tam (anh An duyệt 14/12/2026)."""
+    return _dang_ky(fn, chi_doc=False)
 
 
 def so(x) -> str:
@@ -1523,6 +1535,264 @@ def hang_theo_thuong_hieu(thuong_hieu: str, so_mon: int = 5, tien_to_ten: str = 
         return "\n".join(dong)
     except LoiKiotViet as e:
         return f"Lỗi: {e}"
+
+
+# ---- Tạo phiếu nhập hàng ở trạng thái PHIẾU TẠM (lưu tạm) ----
+# Công cụ GHI duy nhất của server (anh An duyệt 14/12/2026). Public API 2.15.3: POST /purchaseorders,
+# "isDraft" = lưu tạm. Chỉ TẠO phiếu tạm, không hoàn thành, không sửa/xoá phiếu nào.
+# Chặn an toàn: (1) phải ghi đúng tổng tiền để đối chiếu, (2) giá lệch phiếu nhập gần nhất của NCC thì dừng,
+# (3) đã có phiếu tạm cùng NCC + cùng tổng tiền trong 3 ngày thì dừng (chống tạo trùng),
+# (4) xac_nhan=False (mặc định) chỉ xem trước, không gửi gì lên KiotViet.
+# KiotViet chưa nhận lô/hạn dùng qua API khi tạo phiếu: anh em bổ sung lô/HSD trên KiotViet rồi bấm Hoàn thành.
+PHIEU_NHAP_TAM = 1
+SO_PHIEU_XEM_GIA = 20      # số phiếu nhập gần nhất của NCC dùng để lấy giá nhập cũ
+NGAY_CHONG_TRUNG = 3
+
+
+def goi_api_post(duong_dan: str, body: dict) -> dict:
+    """POST tới Public API KiotViet (chỉ tao_phieu_nhap_tam dùng). Không tự thử lại khi lỗi máy chủ (5xx/timeout)
+    để không tạo phiếu 2 lần; chỉ thử lại khi KiotViet từ chối vì gọi quá nhanh (420/429, chưa xử lý gì)."""
+    token = get_access_token()
+    if not token:
+        raise LoiKiotViet("Không lấy được token xác thực KiotViet (kiểm tra CLIENT_ID / CLIENT_SECRET).")
+    da_lam_moi_token = False
+    lan_qua_tai = 0
+    while True:
+        headers = {"Retailer": RETAILER, "Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        _gian_nhip()
+        res = requests.post(f"{API_URL}{duong_dan}", json=body, headers=headers, timeout=30)
+        if res.status_code == 401 and not da_lam_moi_token:
+            da_lam_moi_token = True
+            token = get_access_token(lam_moi=True)
+            if not token:
+                raise LoiKiotViet("KiotViet từ chối xác thực (kiểm tra KIOTVIET_RETAILER).")
+            continue
+        if res.status_code in (420, 429) and lan_qua_tai < len(CHO_THU_LAI):
+            time.sleep(CHO_THU_LAI[lan_qua_tai])
+            lan_qua_tai += 1
+            continue
+        if res.status_code != 200:
+            raise LoiKiotViet(f"KiotViet không nhận phiếu (Mã: {res.status_code}): {res.text[:500]}")
+        return res.json()
+
+
+def doc_so_tien(s: str) -> float:
+    """'17.700' / '17,700' / '17700' / '290.000' -> số. Có phần thập phân thì dùng dấu ',' sau 3 chữ số cuối."""
+    s = str(s).strip().replace(" ", "").replace("đ", "").replace("₫", "")
+    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", s):
+        return float(re.sub(r"[.,]", "", s))
+    return float(s.replace(",", "."))
+
+
+def doc_danh_sach_nhap(danh_sach_hang: str) -> list[dict]:
+    """Mỗi dòng (hoặc cách nhau ';'): 'mã hàng | số lượng | đơn giá nhập'."""
+    ds = []
+    for dong in re.split(r"[\n;]+", danh_sach_hang or ""):
+        dong = dong.strip()
+        if not dong:
+            continue
+        phan = [x.strip() for x in dong.split("|")]
+        if len(phan) != 3 or not phan[0]:
+            raise ValueError(f"Dòng '{dong}' sai mẫu. Mẫu đúng: mã hàng | số lượng | đơn giá nhập")
+        try:
+            sl, gia = doc_so_tien(phan[1]), doc_so_tien(phan[2])
+        except ValueError:
+            raise ValueError(f"Dòng '{dong}': số lượng hoặc đơn giá không phải số")
+        if sl <= 0 or gia < 0:
+            raise ValueError(f"Dòng '{dong}': số lượng phải > 0, đơn giá không âm")
+        ds.append({"ma": phan[0], "sl": sl, "gia": gia})
+    if not ds:
+        raise ValueError("Chưa có dòng hàng nào")
+    ma = [d["ma"].upper() for d in ds]
+    trung = sorted({m for m in ma if ma.count(m) > 1})
+    if trung:
+        raise ValueError(f"Mã hàng bị lặp: {', '.join(trung)}. Gộp lại thành 1 dòng.")
+    return ds
+
+
+def tim_chi_nhanh(ten: str) -> dict | None:
+    data = (goi_api("/branches", {"pageSize": 100}) or {}).get("data") or []
+    khop = [b for b in data if bo_dau(b.get("branchName") or "") == bo_dau(ten)]
+    return khop[0] if len(khop) == 1 else None
+
+
+def chi_tiet_phieu_nhap(pn: dict) -> list[dict]:
+    if pn.get("purchaseOrderDetails"):
+        return pn["purchaseOrderDetails"]
+    if pn.get("id"):
+        return (goi_api(f"/purchaseorders/{pn['id']}") or {}).get("purchaseOrderDetails") or []
+    return []
+
+
+def phieu_nhap_gan_day(ncc: dict, trang_thai: int, tu_ngay: date, so_phieu: int) -> list[dict]:
+    params = {"supplierIds": ncc.get("id"), "supplierCode": ncc.get("code"), "status": trang_thai,
+              "fromPurchaseDate": tu_ngay.isoformat(), "orderBy": "purchaseDate", "orderDirection": "Desc",
+              "pageSize": 100, "includePayment": "false"}
+    ds = []
+    for trang in range(5):
+        data = (goi_api("/purchaseorders", {**params, "currentItem": trang * 100}) or {}).get("data") or []
+        for pn in data:
+            if pn.get("supplierId") != ncc.get("id") and pn.get("supplierCode") != ncc.get("code"):
+                continue
+            if pn.get("status") not in (None, trang_thai):
+                continue
+            ds.append(pn)
+        if len(data) < 100 or len(ds) >= so_phieu:
+            break
+    ds.sort(key=lambda p: str(p.get("purchaseDate") or ""), reverse=True)
+    return ds[:so_phieu]
+
+
+def gia_nhap_gan_nhat(ncc: dict, ma_hang: set[str]) -> dict:
+    """{mã hàng: {gia, phieu, ngay}} theo phiếu ĐÃ NHẬP HÀNG gần nhất của NCC (6 tháng)."""
+    can_tim = {m.upper() for m in ma_hang}
+    ket_qua: dict = {}
+    for pn in phieu_nhap_gan_day(ncc, PHIEU_NHAP_DA_NHAP, date.today() - timedelta(days=180), SO_PHIEU_XEM_GIA):
+        for ct in chi_tiet_phieu_nhap(pn):
+            ma = (ct.get("productCode") or "").upper()
+            if ma in can_tim and ma not in ket_qua:
+                gia = (ct.get("price") or 0) - (ct.get("discount") or 0)
+                ket_qua[ma] = {"gia": gia, "phieu": pn.get("code"), "ngay": doc_ngay(pn.get("purchaseDate"))}
+        if len(ket_qua) == len(can_tim):
+            break
+    return ket_qua
+
+
+@cong_cu_ghi
+def tao_phieu_nhap_tam(nha_cung_cap: str, danh_sach_hang: str, tong_tien: float, ghi_chu: str = "",
+                       chi_nhanh: str = "Tô Hiệu", xac_nhan: bool = False, chap_nhan_gia_moi: bool = False) -> str:
+    """Tạo PHIẾU NHẬP HÀNG ở trạng thái PHIẾU TẠM (bấm "Lưu tạm") trên KiotViet. KHÔNG hoàn thành phiếu,
+    không sửa/xoá phiếu nào. Lô/hạn dùng anh em bổ sung trên KiotViet rồi mới bấm Hoàn thành.
+
+    nha_cung_cap: mã NCC (ưu tiên, vd NCC000045) hoặc tên NCC. Phải ra đúng 1 NCC.
+    danh_sach_hang: mỗi dòng 'mã hàng | số lượng | đơn giá nhập', vd:
+        SP000714 | 450 | 17700
+        SP000907 | 24 | 290000
+    tong_tien: tổng tiền hàng trên bảng kê NCC, để đối chiếu. Lệch tổng tính được → dừng, không tạo phiếu.
+    ghi_chu: ghi chú phiếu nhập (vd 'Bảng kê Hanvet 13/12/2026').
+    chi_nhanh: chi nhánh nhập (mặc định "Tô Hiệu" = Kho 21, hàng có sẵn tại cửa hàng).
+    xac_nhan: False (mặc định) = CHỈ XEM TRƯỚC, không gửi gì. True = tạo phiếu tạm thật.
+    chap_nhan_gia_moi: mặc định False → món nào lệch giá phiếu nhập gần nhất của NCC thì DỪNG, báo giá cũ/mới.
+                       Chỉ đặt True khi anh An đã đồng ý giá mới.
+
+    Quy trình đúng: gọi lần 1 với xac_nhan=False, đưa bảng xem trước cho anh An; anh đồng ý mới gọi lại
+    với xac_nhan=True. Sau khi tạo, công cụ đọc lại phiếu từ KiotViet và báo mã phiếu, trạng thái, tổng tiền.
+    """
+    try:
+        try:
+            dong_hang = doc_danh_sach_nhap(danh_sach_hang)
+        except ValueError as e:
+            return f"⛔ Không tạo phiếu: {e}"
+
+        # 1. Nhà cung cấp: phải ra đúng 1
+        ds_ncc = tim_ncc(nha_cung_cap)
+        khop = [n for n in ds_ncc if (n.get("code") or "").upper() == nha_cung_cap.strip().upper()]
+        if not khop:
+            khop = [n for n in ds_ncc if bo_dau(n.get("name") or "") == bo_dau(nha_cung_cap)] or ds_ncc
+        if len(khop) != 1:
+            ten = ", ".join(f"{n.get('code')} {n.get('name')}" for n in khop[:10]) or "không có"
+            return f"⛔ Không tạo phiếu: NCC '{nha_cung_cap}' không ra đúng 1 nhà cung cấp ({ten}). Ghi mã NCC."
+        ncc = khop[0]
+
+        # 2. Chi nhánh
+        cn = tim_chi_nhanh(chi_nhanh)
+        if not cn:
+            return f"⛔ Không tạo phiếu: không tìm thấy đúng chi nhánh '{chi_nhanh}' trên KiotViet."
+
+        # 3. Hàng hóa: mã phải có thật
+        loi, bang = [], []
+        for d in dong_hang:
+            sp = goi_api(f"/products/code/{quote(d['ma'], safe='')}")
+            if not sp or not sp.get("code"):
+                loi.append(f"không có mã hàng {d['ma']}")
+                continue
+            d["ma"] = sp["code"]
+            d["ten"] = sp.get("fullName") or sp.get("name") or ""
+            d["dvt"] = sp.get("unit") or ""
+            d["thanh_tien"] = d["sl"] * d["gia"]
+        if loi:
+            return "⛔ Không tạo phiếu: " + "; ".join(loi) + "."
+
+        # 4. Đối chiếu tổng tiền với bảng kê
+        tong = sum(d["thanh_tien"] for d in dong_hang)
+        if abs(tong - float(tong_tien)) > 0.5:
+            return (f"⛔ Không tạo phiếu: tổng tính được {so(tong)} khác tổng bảng kê {so(tong_tien)} "
+                    f"(lệch {so(tong - float(tong_tien))}). Kiểm lại số lượng, đơn giá.")
+
+        # 5. So giá với phiếu nhập gần nhất của NCC
+        gia_cu = gia_nhap_gan_nhat(ncc, {d["ma"] for d in dong_hang})
+        lech = []
+        bang.append("| Mã hàng | Tên hàng | ĐVT | SL | Đơn giá | Thành tiền | Giá nhập gần nhất | So giá |")
+        bang.append("|---|---|---|---:|---:|---:|---|---|")
+        for d in dong_hang:
+            cu = gia_cu.get(d["ma"].upper())
+            if not cu:
+                so_gia, o_cu = "chưa có phiếu nhập 6 tháng: cần kiểm", "—"
+            else:
+                o_cu = f"{so(cu['gia'])} ({cu['phieu']}, {ngay_vn(cu['ngay'])})"
+                if abs(cu["gia"] - d["gia"]) > 0.5:
+                    so_gia = f"⚠️ LỆCH {so(d['gia'] - cu['gia'])}"
+                    lech.append(f"{d['ma']} {d['ten']}: giá cũ {so(cu['gia'])} → giá mới {so(d['gia'])}")
+                else:
+                    so_gia = "Khớp"
+            bang.append(f"| {o_bang(d['ma'])} | {o_bang(d['ten'])} | {o_bang(d['dvt'])} | {d['sl']:g} | {so(d['gia'])}"
+                        f" | {so(d['thanh_tien'])} | {o_cu} | {so_gia} |")
+        dau = [f"NCC: [{ncc.get('code')}] {ncc.get('name')} | Chi nhánh: {cn.get('branchName')}",
+               f"Tổng tiền hàng: {so(tong)} (khớp bảng kê) | {len(dong_hang)} dòng", ""] + bang
+        if lech and not chap_nhan_gia_moi:
+            return "\n".join(["⛔ DỪNG, KHÔNG TẠO PHIẾU: có món lệch giá phiếu nhập gần nhất của NCC.", *lech,
+                              "Báo anh An; anh đồng ý giá mới thì gọi lại với chap_nhan_gia_moi=True.", ""] + dau)
+
+        # 6. Chống tạo trùng: phiếu tạm cùng NCC, cùng tổng trong 3 ngày
+        trung = [p for p in phieu_nhap_gan_day(ncc, PHIEU_NHAP_TAM,
+                                               date.today() - timedelta(days=NGAY_CHONG_TRUNG), 50)
+                 if abs((p.get("total") or 0) - tong) <= 0.5]
+        if trung:
+            return "\n".join([f"⛔ KHÔNG TẠO THÊM: đã có phiếu tạm cùng NCC, cùng tổng {so(tong)}: "
+                              + ", ".join(f"{p.get('code')} ({ngay_vn(doc_ngay(p.get('purchaseDate')))})" for p in trung)
+                              + ". Anh kiểm phiếu đó trên KiotViet.", ""] + dau)
+
+        if not xac_nhan:
+            return "\n".join(["XEM TRƯỚC (chưa gửi gì lên KiotViet). Anh An đồng ý thì gọi lại với xac_nhan=True.",
+                              ""] + dau)
+
+        # 7. Tạo phiếu tạm
+        body = {
+            "purchaseDate": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+            "branchId": cn.get("id"),
+            "supplier": {"code": ncc.get("code"), "name": ncc.get("name")},
+            "description": ghi_chu or "",
+            "isDraft": True,
+            "purchaseOrderDetails": [{"productCode": d["ma"], "quantity": d["sl"], "price": d["gia"]}
+                                     for d in dong_hang],
+        }
+        kq = goi_api_post("/purchaseorders", body)
+        ma_phieu, id_phieu = kq.get("code"), kq.get("id")
+
+        # 8. Đọc lại phiếu từ KiotViet để kiểm
+        doc_lai = (goi_api(f"/purchaseorders/{id_phieu}") if id_phieu else None) or kq
+        ct = doc_lai.get("purchaseOrderDetails") or []
+        tong_kv = doc_lai.get("total")
+        if tong_kv is None:
+            tong_kv = sum((c.get("quantity") or 0) * ((c.get("price") or 0) - (c.get("discount") or 0)) for c in ct)
+        kiem = []
+        trang_thai = doc_lai.get("status")
+        kiem.append(f"Trạng thái: {doc_lai.get('statusValue') or trang_thai}"
+                    + (" ✅ phiếu tạm" if trang_thai == PHIEU_NHAP_TAM else " ⚠️ KHÔNG PHẢI PHIẾU TẠM, anh kiểm ngay"))
+        kiem.append(f"Tổng tiền KiotViet: {so(tong_kv)}" + (" ✅" if abs(tong_kv - tong) <= 0.5 else f" ⚠️ khác {so(tong)}"))
+        kiem.append(f"Số dòng: {len(ct)}" + (" ✅" if len(ct) == len(dong_hang) else f" ⚠️ gửi {len(dong_hang)} dòng"))
+        for d in dong_hang:
+            c = next((c for c in ct if (c.get("productCode") or "").upper() == d["ma"].upper()), None)
+            if not c or abs((c.get("quantity") or 0) - d["sl"]) > 1e-9 or abs((c.get("price") or 0) - d["gia"]) > 0.5:
+                kiem.append(f"⚠️ Dòng {d['ma']} trên KiotViet khác đã gửi: {c}")
+        return "\n".join([f"✅ ĐÃ LƯU TẠM phiếu nhập {ma_phieu} (id {id_phieu}).",
+                          f"Chi nhánh: {doc_lai.get('branchName') or cn.get('branchName')} | "
+                          f"NCC: {doc_lai.get('supplierName') or ncc.get('name')}", *kiem, ""] + bang
+                         + ["", "Lô/hạn dùng: anh em bổ sung trên KiotViet rồi mới bấm Hoàn thành."])
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
+    except Exception as e:
+        return f"Lỗi xử lý: {e}"
 
 
 async def mcp_router(scope, receive, send):
