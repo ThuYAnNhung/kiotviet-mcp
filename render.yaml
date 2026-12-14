@@ -5,7 +5,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --no-access-log
     healthCheckPath: /
     envVars:
       # Render sẽ hỏi anh nhập 3 giá trị này lúc tạo (không lưu trong GitHub)
@@ -14,4 +14,7 @@ services:
       - key: KIOTVIET_CLIENT_ID
         sync: false
       - key: KIOTVIET_CLIENT_SECRET
+        sync: false
+      # Mã khoá cổng /mcp (chuỗi ngẫu nhiên dài, README mục 1.6)
+      - key: MCP_API_KEY
         sync: false
