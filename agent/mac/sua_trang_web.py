@@ -9,6 +9,7 @@ Ghi thật:               .venv/bin/python agent/mac/sua_trang_web.py --ghi
 - WordPress tự giữ Bản sửa đổi: hỏng thì vào Trang → Bản sửa đổi để khôi phục.
 """
 import base64
+import os
 import json
 import re
 import sys
@@ -23,8 +24,10 @@ TU_CAM = ["tinh bò", "nitơ", "duy nhất", "đặc trị", "số 1", "bà con"
 
 
 def _env() -> dict:
-    kq = {}
-    for dong in (REPO / ".env").read_text().splitlines():
+    kq = {k: os.environ[k] for k in ("WP_TEN_DANG_NHAP", "WP_MAT_KHAU_UD") if os.environ.get(k)}
+    if len(kq) == 2:
+        return kq
+    for dong in ((REPO / ".env").read_text().splitlines() if (REPO / ".env").exists() else []):
         if "=" in dong and not dong.lstrip().startswith("#"):
             k, _, v = dong.partition("=")
             kq[k.strip()] = v.strip().strip('"').strip("'")
