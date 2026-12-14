@@ -223,6 +223,19 @@ JS_CHON_KHO = """(kho) => {
 }"""
 
 
+def bo_qua_ban_nhap(page) -> bool:
+    """KiotViet hỏi "Mở bản nháp" (bản nháp còn trong trình duyệt từ lần chạy trước, chưa lưu lên máy chủ)
+    → bấm "Bỏ qua" để bắt đầu phiếu trắng. Không đụng phiếu nào trên máy chủ. (Ảnh anh An gửi 14/12/2026.)"""
+    if page.locator(':text("Mở bản nháp"):visible').count() == 0:
+        return False
+    nut = page.locator(':text-is("Bỏ qua"):visible')
+    if nut.count() == 0:
+        raise LoiPhieu("Thấy hộp 'Mở bản nháp' nhưng không thấy nút Bỏ qua. Dừng.")
+    nut.last.click(timeout=5000)
+    page.wait_for_timeout(1500)
+    return True
+
+
 def chon_kho(page, chu: dict, tm: dict, ten: str) -> bool:
     """KiotViet hỏi "Chọn kho hàng" (khung .k-window-select-warehouse, ô chọn Kendo trên <select> ẩn, nút <a>Xác nhận</a>;
     xem HTML thật 14/12/2026) → chọn Kho 21 rồi Xác nhận. Trả True nếu đã chọn, False nếu không có hộp này."""
@@ -254,6 +267,8 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             raise LoiPhieu("KiotViet đang đòi đăng nhập. Chạy: python nhap_phieu.py --dang-nhap")
 
         page.wait_for_timeout(2000)
+        if bo_qua_ban_nhap(page):
+            cho_yen(page)
         chon_kho(page, chu, tm, ten)
         van_ban = page.inner_text("body")
         if chu["ten_chi_nhanh"] not in van_ban:
@@ -269,6 +284,10 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             raise LoiPhieu("Không thấy nút Chọn file dữ liệu (bảng hàng phải trống). Dừng.")
         o_file.first.set_input_files(str(viec["xlsx"]))
         page.wait_for_timeout(1500)
+        loi_file = page.locator(':text("không đúng định dạng"):visible')
+        if loi_file.count():
+            chup(page, tm["anh-chup"], ten + "_file-sai-dinh-dang")
+            raise LoiPhieu("KiotViet báo tệp tin không đúng định dạng. Dừng, chưa lưu.")
         chon_kho(page, chu, tm, ten)            # có máy hỏi kho sau khi chọn file
         nut_th = nhin_thay(page, chu["nut_thuc_hien"])
         if nut_th.count():
