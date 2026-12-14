@@ -1,12 +1,14 @@
 # Báo cáo đêm bằng code (Google Apps Script)
 
-Mã của dự án Apps Script **"An Nhung - Bao cao dem bang code"**. Mỗi đêm đọc Sheet "Bộ não An Nhung" (dữ liệu đồng bộ từ KiotViet) và gửi email báo cáo cho anh An. **Chỉ đọc**: không sửa Sheet, không sửa KiotViet, không gửi cho ai khác.
+Mã của dự án Apps Script **"An Nhung - Bao cao dem bang code"**. Mỗi đêm đọc Sheet "Bộ não An Nhung" (dữ liệu đồng bộ từ KiotViet) và gửi email báo cáo cho anh An. Không sửa KiotViet, không gửi cho ai khác. Chỉ đọc Sheet, trừ phần chốt sổ khách 22h ghi vào 3 tab `KhachNgay`, `HoSoKhach`, `NhatKyViec`.
 
 | File | Dùng để |
 |---|---|
 | `Ma.gs` | Toàn bộ mã (dán vào file `Mã.gs` của dự án Apps Script) |
 | `appsscript.json` | Cấu hình dự án: múi giờ `Asia/Ho_Chi_Minh`, V8 |
+| `ChotSoKhach.gs` | Chốt sổ khách 22h (file thứ 2 của cùng dự án, dán vào file mới `ChotSoKhach.gs`) |
 | `test/chay_thu.js` | Chạy thử bằng Node với dữ liệu giả, in email ra màn hình |
+| `test/chay_thu_chot_so.js` | Chạy thử chốt sổ khách với dữ liệu giả |
 
 ## Các báo cáo và giờ chạy
 
@@ -19,8 +21,22 @@ Mã của dự án Apps Script **"An Nhung - Bao cao dem bang code"**. Mỗi đ�
 | `khachGiamSanLuong` | thứ Năm ~1h20 | Khách ngưng mua / giảm mạnh / bỏ nhóm hàng |
 | `datHangNCC` | thứ Bảy ~1h40 | Đề xuất chuyển Kho 31 → Kho 21 trước, sau đó đặt nhà cung cấp phần còn thiếu |
 | `baoCaoThang` | ngày 1 ~4h15 | Báo cáo tháng để anh chuyển kế toán |
+| `chotSoKhach` | hằng ngày ~22h10 | Chốt sổ khách: ghi tab `KhachNgay`, `HoSoKhach`, `NhatKyViec` từ hóa đơn hôm nay (xem mục dưới) |
 
 Báo cáo nào không có việc cần làm thì không gửi email.
+
+## Chốt sổ khách 22h (`ChotSoKhach.gs`)
+
+Thay tác vụ Claude "22h Chốt sổ khách trong ngày". Đây là phần **duy nhất ghi vào Sheet** (không sửa KiotViet):
+
+- `KhachNgay`: mỗi khách có hóa đơn hôm nay thêm 1 dòng. Đã có dòng cùng Ngày + Mã KH (ví dụ Claude ghi khi lên đơn) thì bỏ qua. Không sửa, không xoá dòng cũ.
+- `HoSoKhach`: tra theo `Mã KH`. Code chỉ ghi các cột tính từ hóa đơn: Lần mua cuối, Số đơn 90 ngày, Doanh số 90 ngày, Nhóm hàng hay mua, Top món hay mua (giá thực trả gần nhất = thành tiền ÷ số lượng, bỏ dòng tặng giá 0), Cập nhật; Tên KiotViet khi còn trống. **Không đụng** Tên Zalo, Xưng hô, Deal đã chốt gần đây, Ghi chú riêng. Khách chưa có thì thêm dòng.
+- `NhatKyViec`: thêm 1 dòng tóm tắt.
+- Bỏ hóa đơn hủy, khách lẻ, Shopee; bỏ hàng tinh bò khỏi Top món. Không ghi SĐT, không ghi công nợ.
+- Email chỉ khi có việc cần anh: khách mới vào hồ sơ (bổ sung Tên Zalo / Xưng hô), hoặc KV_HoaDon cũ hơn 6 giờ.
+- Phần code không làm được (đọc email đơn hàng, deal, tin Zalo, bộ nhớ Claude) vẫn do Claude ghi khi lên đơn trong ngày.
+
+Cài: tạo file mới tên `ChotSoKhach` trong dự án (dấu **+** cạnh Tệp → Tập lệnh), dán `ChotSoKhach.gs`, Lưu. Chạy `chotSoKhach` một lần để thử, xem 3 tab. Đúng thì chạy `caiDatLichChotSo` một lần để đặt lịch 22h10 mỗi ngày.
 
 ## Quy tắc kho đang áp dụng
 
@@ -49,5 +65,5 @@ Báo cáo nào không có việc cần làm thì không gửi email.
 
 ## Sửa mã
 
-- Sửa trong repo trước, chạy thử: `node apps-script/bao-cao-dem/test/chay_thu.js` (dữ liệu giả, không gửi email), rồi mới dán lên Apps Script.
+- Sửa trong repo trước, chạy thử: `node apps-script/bao-cao-dem/test/chay_thu.js` và `node apps-script/bao-cao-dem/test/chay_thu_chot_so.js` (dữ liệu giả, không gửi email), rồi mới dán lên Apps Script.
 - Hàm nào lỗi khi chạy theo lịch sẽ gửi email "LỖI báo cáo …" kèm chi tiết; gửi email đó cho Claude để sửa.
