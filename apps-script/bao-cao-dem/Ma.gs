@@ -1,5 +1,7 @@
 /**
  * AN NHUNG – BÁO CÁO ĐÊM BẰNG CODE (Google Apps Script, chạy trong Sheet "Bộ não An Nhung")
+ * Bản 1.4 (14/12/2026): đặt NCC khi tồn dưới 14 ngày, đủ bán 7 ngày sau khi hàng về; số lượng chuyển Kho 31 → 21 học từ
+ *   6 tháng phiếu chuyển của anh (nguyên thùng, đủ bán 5/10/14/30 ngày theo tốc độ bán, Kho 31 còn ít thì chuyển hết).
  * Bản 1.3.1 (07/12/2026): tiêu đề email tồn kho đếm lô dưới 90 ngày; gộp các quy cách (gói/hộp/thùng) của cùng hàng, cùng lô
  *   trong mục cận date, hết hạn, gửi công ty để không lặp dòng.
  * Bản 1.3 (07/12/2026) – bản đưa lên GitHub: email, ID Sheet đọc từ Script Properties (xem README.md cạnh file này);
@@ -33,6 +35,7 @@ const AN = {
   KHACH_BO: /shopeee|khách lẻ|tháng/i,
   COMBO: /combo|\bkép\b|\(cặp\)|tam liên/i, // hàng combo ghép từ mã khác, tồn tính theo hàng thành phần
   MAX_DONG: 12,
+  NGUONG_LECH: 3,   // % lệch giá vốn / giá nhập tối thiểu để báo (anh chốt 10/12/2026)
 };
 
 /* ===================== LỊCH CHẠY ===================== */
@@ -113,40 +116,97 @@ const CAN_CHU_Y_ = /🔴|⚠️|⛔|GẤP|NGƯNG|LỖI|lỗ\b|quá hạn|cần b
 
 function esc_(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
+var BC_TEN_ = ''; // tên báo cáo đang chạy (chay_ đặt), làm tiêu đề lớn trong email – TrinhBay 11/12/2026
+const BC_ICON_ = { 'Lời lỗ hôm qua': '💵', 'Tồn kho': '📦', 'Giá vốn và lãi mỏng': '🧾', 'Khách giảm sản lượng': '📉',
+  'Khách quen lâu chưa mua': '📞', 'Đặt hàng nhà cung cấp': '🏭', 'Báo cáo tháng': '📊' };
+
+/** Gửi email báo cáo theo chuẩn trình bày (file TrinhBay.gs). Số liệu giữ nguyên, chỉ đổi cách trình bày. */
 function mail_(subject, intro, sections) {
   const ds = sections.filter(s => s && s.lines && s.lines.length);
-  let body = intro ? intro + '\n\n' : '';
-  let html = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55;color:#222;max-width:640px">';
-  if (intro) html += '<div style="background:#f5f5f5;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:13px;color:#555">' +
-    String(intro).split('\n').map(l => CAN_CHU_Y_.test(l) ? '<b style="color:#c62828">' + esc_(l) + '</b>' : esc_(l)).join('<br>') + '</div>';
-  ds.forEach(s => {
+  const ten = BC_TEN_ || 'An Nhung', chu = [], htmlMuc = [];
+  ds.forEach((s, i) => {
     const max = s.max || AN.MAX_DONG, ln = s.lines.slice(0, max), du = s.lines.length - max, do_ = CAN_CHU_Y_.test(s.title);
-    body += s.title + '\n' + ln.map((l, i) => (i + 1) + '. ' + l).join('\n') + (du > 0 ? '\n... còn ' + du + ' dòng nữa' : '') + '\n\n';
-    html += '<div style="border:1px solid ' + (do_ ? '#e57373' : '#ddd') + ';border-left:5px solid ' + (do_ ? '#c62828' : '#1565c0') +
-      ';border-radius:8px;padding:10px 12px;margin:0 0 14px">' +
-      '<div style="font-weight:bold;font-size:16px;margin-bottom:8px;color:' + (do_ ? '#c62828' : '#1565c0') + '">' + esc_(s.title) + '</div>' +
-      ln.map((l, i) => '<div style="margin:0 0 10px;padding-bottom:8px;border-bottom:1px dashed #eee">' + (i + 1) + '. ' +
-        (CAN_CHU_Y_.test(l) ? '<b style="color:#c62828">' + esc_(l) + '</b>' : esc_(l)) + '</div>').join('') +
-      (du > 0 ? '<div style="color:#888;font-size:13px">… còn ' + du + ' dòng nữa</div>' : '') + '</div>';
+    chu.push({ ten: s.title, y: ln.map(l => String(l)).concat(du > 0 ? ['… còn ' + du + ' dòng nữa'] : []) });
+    htmlMuc.push(tb_emailMuc(i + 1, s.title,
+      ln.map(l => tb_emailY(esc_(l), CAN_CHU_Y_.test(l))).join('') +
+      (du > 0 ? '<div style="color:#888;font-size:13px">… còn ' + du + ' dòng nữa</div>' : ''), do_));
   });
-  const ky = '— Báo cáo tự động bằng code trong Sheet Bộ não An Nhung (không tốn hạn mức Claude). Chỉ đọc, không sửa KiotViet.';
-  body += ky;
-  html += '<div style="font-size:12px;color:#999">' + esc_(ky) + '</div></div>';
-  MailApp.sendEmail({ to: AN.TO, subject: '[An Nhung] ' + subject, body: body, htmlBody: html });
+  const ky = 'Báo cáo tự động bằng code trong Sheet Bộ não An Nhung (không tốn hạn mức Claude). Chỉ đọc, không sửa KiotViet.';
+  let html = tb_emailMo(BC_ICON_[ten] || '📊', 'Báo cáo ' + ten, subject);
+  if (intro) html += '<div style="background:#f5f5f5;border-radius:8px;padding:10px 12px;margin:0 0 16px;font-size:14px;color:#444">' +
+    String(intro).split('\n').map(l => CAN_CHU_Y_.test(l) ? tb_emailDo(esc_(l)) : esc_(l)).join('<br>') + '</div>';
+  html += htmlMuc.join('') + tb_emailDong(ky);
+  const body = tb_emailChu('Báo cáo ' + ten, intro, chu) + '\n' + ky;
+  MailApp.sendEmail({ to: AN.TO, subject: tb_tieuDeThu('[An Nhung] ' + subject), body: body, htmlBody: html });
 }
 
 function chay_(ten, fn) {
+  BC_TEN_ = ten;
   try { fn(); }
   catch (e) {
     Logger.log('LỖI ' + ten + ': ' + (e && e.stack ? e.stack : e));
     if (!prop_('AN_EMAIL', false)) throw e; // chưa đặt email thì không gửi được, để lỗi hiện trong nhật ký chạy
-    MailApp.sendEmail({ to: AN.TO, subject: '[An Nhung] LỖI báo cáo ' + ten,
-      body: 'Báo cáo "' + ten + '" chạy lỗi:\n' + (e && e.stack ? e.stack : e) + '\n\nAnh gửi email này cho Claude để em sửa.' });
+    const loi = String(e && e.stack ? e.stack : e), viec = 'Chuyển email này cho Claude để em sửa.';
+    const html = tb_emailMo('⚠️', 'Lỗi báo cáo ' + ten, 'Báo cáo chạy bằng code bị lỗi, lần này chưa gửi được') +
+      tb_emailMuc(1, 'Lỗi', tb_emailY(tb_emailDo(esc_(loi.split('\n')[0]))) +
+        '<div style="font-size:12px;color:#777;white-space:pre-wrap">' + esc_(loi) + '</div>', true) +
+      tb_emailMuc(2, 'Anh cần làm', tb_emailY(viec, true), true) + tb_emailDong();
+    MailApp.sendEmail({ to: AN.TO, subject: tb_tieuDeThu('[An Nhung] LỖI báo cáo ' + ten), htmlBody: html,
+      body: tb_emailChu('Lỗi báo cáo ' + ten, '', [{ ten: 'Lỗi', y: [loi] }, { ten: 'Anh cần làm', y: [viec] }]) });
   }
+}
+
+/** CHẠY THỬ CHUẨN TRÌNH BÀY (11/12/2026): gửi các báo cáo đêm về email anh, tiêu đề có [THỬ].
+ *  Không đổi lịch chạy, không ghi Sheet. Báo cáo tuần thử bằng thuBaoCaoTuan(). */
+function thuTrinhBayBaoCao() {
+  TB.THU = true;
+  chay_('Lời lỗ hôm qua', baoCaoLoiLo_);
+  chay_('Tồn kho', baoCaoTonKho_);
+  chay_('Giá vốn và lãi mỏng', baoCaoGiaVon_);
+  chay_('Khách giảm sản lượng', khachGiamSanLuong_);
+  chay_('Khách quen lâu chưa mua', () => khachLauChuaMua_(true));
+  chay_('Đặt hàng nhà cung cấp', datHangNCC_);
+  chay_('Báo cáo tháng', baoCaoThang_);
 }
 
 /** Giá vốn thực mỗi đơn vị theo phiếu nhập: thành tiền dòng x (tổng phiếu / tổng các dòng) / số lượng.
  *  Phần giảm giá cuối phiếu được chia theo tỷ trọng. Chiết khấu ngoài phiếu (thưởng doanh số) không có trong dữ liệu. */
+/** Gộp các dòng cùng phiếu thành 1 giá/phiếu (bình quân gia quyền theo số lượng), mới → cũ. */
+function theoPhieu_(a) {
+  const m = {}, ds = [];
+  a.forEach(y => {
+    if (!m[y.p]) { m[y.p] = { p: y.p, d: y.d, ncc: y.ncc, tt: 0, q: 0 }; ds.push(m[y.p]); }
+    const q = y.q || 1; m[y.p].tt += y.unit * q; m[y.p].q += q;
+  });
+  ds.forEach(s => { s.unit = s.q ? s.tt / s.q : 0; });
+  ds.sort((x, y) => (y.d || 0) - (x.d || 0));
+  return ds;
+}
+
+/** Trả về null nếu không cần báo; ngược lại {loai:'buoc'|'xuhuong', pct, tu, den, soPhieu}.
+ *  - Bước đơn: phiếu mới nhất so với phiếu liền trước (KHÁC phiếu) lệch >= nguong.
+ *  - Xu hướng: 2–3 lần đổi giá liên tiếp cùng chiều, gộp lại >= nguong (mỗi lần có thể < nguong). */
+function xuHuongGiaNhap_(ds, nguong) {
+  if (ds.length < 2) return null;
+  const u = ds.map(s => s.unit);
+  if (!u[0] || !u[1]) return null;
+  const b = (u[0] - u[1]) / u[1] * 100;
+  if (Math.abs(b) >= nguong) return { loai: 'buoc', pct: b, tu: u[1], den: u[0], soPhieu: 2 };
+  for (let k = 3; k >= 2; k--) { // k = số lần đổi giá liên tiếp (3 trước, rồi 2)
+    if (u.length < k + 1 || !u[k]) continue;
+    let tang = true, giam = true;
+    for (let i = 0; i < k; i++) {
+      const dlt = u[i] - u[i + 1];
+      if (!(dlt > 0)) tang = false;
+      if (!(dlt < 0)) giam = false;
+    }
+    if (!tang && !giam) continue;
+    const p = (u[0] - u[k]) / u[k] * 100;
+    if (Math.abs(p) >= nguong) return { loai: 'xuhuong', pct: p, tu: u[k], den: u[0], soPhieu: k + 1 };
+  }
+  return null;
+}
+
 function giaVonThuc_(nh) {
   const c = { p: col_(nh, 'Mã phiếu nhập'), d: col_(nh, 'Ngày nhập'), ma: col_(nh, 'Mã hàng'), ten: col_(nh, 'Tên hàng'),
     sl: col_(nh, 'Số lượng'), g: col_(nh, 'Đơn giá nhập'), tt: col_(nh, 'Thành tiền dòng'), tp: col_(nh, 'Tổng phiếu'),
@@ -164,7 +224,7 @@ function giaVonThuc_(nh) {
     const p = r[c.p];
     const ratio = sumLine[p] > 0 && tong[p] > 0 ? Math.min(1.2, tong[p] / sumLine[p]) : 1;
     (byMa[r[c.ma]] = byMa[r[c.ma]] || []).push({
-      d: date_(r[c.d]), unit: num_(r[c.tt]) * ratio / q, gia: num_(r[c.g]), ncc: String(r[c.ncc] || '').trim() || '[chưa ghi nhà cung cấp]', p: p, ten: r[c.ten], ratio: ratio,
+      d: date_(r[c.d]), q: q, unit: num_(r[c.tt]) * ratio / q, gia: num_(r[c.g]), ncc: String(r[c.ncc] || '').trim() || '[chưa ghi nhà cung cấp]', p: p, ten: r[c.ten], ratio: ratio,
     });
   });
   Object.keys(byMa).forEach(k => byMa[k].sort((x, y) => (y.d || 0) - (x.d || 0)));
@@ -320,6 +380,7 @@ function baoCaoTonKho() { chay_('Tồn kho', baoCaoTonKho_); }
 function baoCaoTonKho_() {
   const hd = tab_('KV_HoaDon'), hh = tab_('KV_HangHoa'), lh = tab_('KV_LoHan'), dc = tab_('KV_DoiChieuGiaVon'), tk = tab_('KV_TonTheoKho');
   const hang = hang_(hh), c = hoaDonCols_(hd), T = today_(), gui = loGuiCty_(lh);
+  const qcCK = nhomQuyCach_(hang);
   const k30 = key_(addDays_(T, -30)), k60 = key_(addDays_(T, -60));
   const ban = {}, khachMua = {};
   hd.rows.forEach(r => {
@@ -359,8 +420,8 @@ function baoCaoTonKho_() {
       const ngay = ton / rate;
       if (ton <= 0) daHet.push({ v: b.q30, s: h.ten + ': hết' + (kho ? ' ở Kho 21' : '') + ', 30 ngày bán ' + b.q30 + (h.own ? ' (ownbrand)' : '') });
       else if (ngay < 7 && b.q30 >= 3) sapHet.push({ v: ngay, s: h.ten + ': tồn ' + so_(ton) + ', đủ bán ~' + Math.max(1, Math.round(ngay)) + ' ngày' + (h.own ? ' (ownbrand)' : '') });
-      if (kho && kho[ma] && ngay < 14 && kho[ma].k31 > 0) {
-        const sl = Math.min(kho[ma].k31, Math.max(ton, Math.ceil(rate * 14)));
+      if (kho && kho[ma] && ngay < Math.max(7, ngayChuyenMuc_(rate)) && kho[ma].k31 > 0) {
+        const sl = slChuyenKho_(rate, kho[ma].k31, coThung_(hang, qcCK, ma));
         chuyen.push(h.ten + ': Kho 21 còn ' + so_(ton) + ', Kho 31 còn ' + so_(kho[ma].k31) + (g0 > 0 ? ' (chưa tính ' + so_(g0) + ' gửi công ty)' : '') + ' → đề xuất chuyển ' + so_(sl));
       }
     }
@@ -406,7 +467,7 @@ function baoCaoTonKho_() {
     [
       { title: '📦 ĐÃ HẾT MÀ ĐANG BÁN CHẠY', lines: daHet.map(x => x.s) },
       { title: '📦 SẮP HẾT (dưới 7 ngày bán)', lines: sapHet.map(x => x.s) },
-      { title: '🔁 ĐỀ XUẤT CHUYỂN KHO 31 → 21', lines: chuyen },
+      { title: '🔁 ĐỀ XUẤT CHUYỂN KHO 31 → 21 (theo cách anh hay chuyển: nguyên thùng, đủ bán 5–30 ngày tùy hàng)', lines: chuyen },
       { title: '🔥 CẬN DATE DƯỚI 90 NGÀY – ĐẨY DEAL', lines: canDate.map(x => x.s), max: 15 },
       { title: '⛔ LÔ ĐÃ HẾT HẠN CÒN TỒN', lines: hetHan.map(x => x.s), max: 10 },
       { title: '⏳ CẬN DATE 90 NGÀY – 6 THÁNG (để biết)', lines: canDate6.map(x => x.s), max: 10 },
@@ -433,12 +494,19 @@ function baoCaoGiaVon_() {
     const h = hang[ma], ten = h ? h.ten : String(x.ten);
     if (AN.BO_QUA.test(ten)) return;
     const lechKV = h && h.gv ? (x.unit - h.gv) / h.gv * 100 : null;
-    moi.push(ten + ': giá vốn thực ' + money_(x.unit) + (x.ratio < 0.999 ? ' (đã trừ giảm giá cuối phiếu ' + pct_((1 - x.ratio) * 100) + ')' : '') +
-      (lechKV !== null ? ', KiotViet ghi ' + money_(h.gv) + ' (lệch ' + pct_(lechKV) + ')' : '') + ' – ' + x.ncc);
-    const prev = a.filter(y => y.p !== x.p)[0];
-    if (prev && prev.unit && (x.unit - prev.unit) / prev.unit >= 0.03)
-      tang.push(ten + ': ' + money_(prev.unit) + ' → ' + money_(x.unit) + ' (+' + pct_((x.unit - prev.unit) / prev.unit * 100) + '), ' + x.ncc +
-        (prev.ncc !== x.ncc ? '; lần trước ' + prev.ncc : ''));
+    // Chỉ báo phiếu LỆCH so với giá vốn KiotViet từ 3% trở lên (0–2,99% bỏ qua)
+    if (lechKV !== null && Math.abs(lechKV) >= AN.NGUONG_LECH)
+      moi.push('🔴 ' + ten + ': giá vốn thực ' + money_(x.unit) + (x.ratio < 0.999 ? ' (đã trừ giảm giá cuối phiếu ' + pct_((1 - x.ratio) * 100) + ')' : '') +
+        ', KiotViet ghi ' + money_(h.gv) + ' (lệch ' + pct_(lechKV) + ')' + ' – ' + x.ncc);
+    // Giá nhập đổi: so các PHIẾU KHÁC NHAU (không so trong cùng 1 phiếu); gộp xu hướng 2–3 lần đổi liên tiếp
+    const xh = xuHuongGiaNhap_(theoPhieu_(a), AN.NGUONG_LECH);
+    if (xh) {
+      const dau = xh.pct > 0 ? '📈 TĂNG ' : '📉 GIẢM ';
+      const ds = theoPhieu_(a);
+      tang.push((xh.loai === 'xuhuong' ? '🔴 ' + dau + 'LIÊN TIẾP qua ' + (xh.soPhieu - 1) + ' lần nhập (gộp ' + (xh.pct > 0 ? '+' : '') + pct_(xh.pct) + '): ' : dau + (xh.pct > 0 ? '+' : '') + pct_(xh.pct) + ': ') +
+        ten + ': ' + money_(xh.tu) + ' → ' + money_(xh.den) + ', ' + x.ncc +
+        (ds[1] && ds[1].ncc !== x.ncc ? '; lần trước ' + ds[1].ncc : ''));
+    }
     if (h && h.gs) {
       const lai = (h.gs - x.unit) / x.unit * 100;
       if (lai < 10) {
@@ -467,14 +535,14 @@ function baoCaoGiaVon_() {
     });
   }
 
-  if (!tang.length && !mong.length && !thuHai && !moi.some(s => /lệch -?\d{2,}/.test(s))) return; // không có việc thì im lặng
+  if (!tang.length && !mong.length && !thuHai && !moi.length) return; // không có việc thì im lặng
 
-  mail_('Giá vốn ' + dmy_(T) + ': ' + tang.length + ' mã tăng giá nhập, ' + mong.length + ' mã lãi mỏng' + (thuHai ? ' + rà top bán chạy' : ''),
+  mail_('Giá vốn ' + dmy_(T) + ': ' + tang.length + ' mã đổi giá nhập ≥3%, ' + mong.length + ' mã lãi mỏng' + (thuHai ? ' + rà top bán chạy' : ''),
     [stale_(nh, 24)].filter(String).join('') + (stale_(nh, 24) ? '\n' : '') +
     'Giá vốn thực = thành tiền dòng, chia phần giảm giá cuối phiếu theo tỷ trọng. Chiết khấu ngoài phiếu (thưởng doanh số, chiết khấu cuối kỳ) chưa có trong dữ liệu: [cần bổ sung].',
     [
-      { title: '🧾 GIÁ VỐN THỰC CÁC PHIẾU NHẬP 3 NGÀY QUA', lines: moi, max: 15 },
-      { title: '📈 GIÁ NHẬP TĂNG ≥ 3%', lines: tang },
+      { title: '🧾 GIÁ VỐN THỰC LỆCH ≥ 3% SO KIOTVIET (phiếu nhập 3 ngày qua)', lines: moi, max: 15 },
+      { title: '📈📉 GIÁ NHẬP TĂNG / GIẢM ≥ 3% (so phiếu trước, hoặc gộp 2–3 lần liên tiếp)', lines: tang },
       { title: '🔴 LỖ HOẶC LÃI SỈ DƯỚI 10%', lines: mong.map(x => x.s) },
       { title: '📊 THỨ HAI: TOP BÁN CHẠY 30 NGÀY CÓ LÃI MỎNG', lines: top20, max: 20 },
       { title: '✅ ANH QUYẾT', lines: (tang.length || mong.length) ? ['Chỉnh giá sỉ hoặc đổi nhà cung cấp cho các mã trên (em chỉ đề xuất)'] : [] },
@@ -553,6 +621,32 @@ function congNo_() {
 }
 
 /** Nhóm các quy cách của cùng một hàng (gói/hộp/thùng) và hệ số quy đổi về quy cách nhỏ nhất theo giá vốn. */
+/* ---------- Chuyển Kho 31 → 21: học từ 6 tháng phiếu chuyển của anh An (814 phiếu, 06–12/2026) ----------
+ * Lần chuyển thường đủ bán: hàng bán nhanh (≥ 10/ngày) ~5 ngày, khá (3–10) ~10 ngày, chậm (1–3) ~14 ngày,
+ * rất chậm (< 1) ~30 ngày. Hàng có thùng/bao/xô thì chuyển NGUYÊN THÙNG (ít nhất 1); hàng lẻ chuyển số chẵn
+ * (bội 5, trên 60 thì bội 10, trên 200 thì bội 50). Kho 31 còn lại dưới nửa lần chuyển thì chuyển hết.
+ * Đối chiếu lịch sử: 69% đề xuất nằm trong khoảng 0,5–2 lần số anh thật sự chuyển (công thức cũ 37 ngày: 39%). */
+function ngayChuyenMuc_(rate) { return rate >= 10 ? 5 : rate >= 3 ? 10 : rate >= 1 ? 14 : 30; }
+
+/** Cỡ thùng tính theo đơn vị của mã `ma` (vd mã gói 1kg, thùng 20 gói → 20; mã là thùng → 1; không có thùng → 0). */
+function coThung_(hang, qc, ma) {
+  const ds = qc.nhom[goc2_(hang[ma].ten)] || [ma];
+  let t = 0;
+  ds.forEach(m => { if (/\((thùng|bao|xô|kiện|lốc)/i.test(hang[m].ten)) t = Math.max(t, qc.heSo[m] || 1); });
+  return t ? t / (qc.heSo[ma] || 1) : 0;
+}
+
+/** Số lượng đề xuất chuyển Kho 31 → 21 (theo đơn vị của mã đang xét). */
+function slChuyenKho_(rate, ton31, thung) {
+  const can = rate * ngayChuyenMuc_(rate);
+  let sl;
+  if (thung > 1) sl = Math.max(1, Math.round(can / thung + 0.25)) * thung;
+  else if (thung === 1) sl = Math.max(1, Math.round(can + 0.25));
+  else { const b = can <= 60 ? 5 : can <= 200 ? 10 : 50; sl = Math.max(b, Math.ceil(can / b) * b); }
+  if (sl >= ton31 || ton31 - sl < sl / 2) sl = ton31; // Kho 31 còn ít: dọn hết sang như anh hay làm
+  return sl;
+}
+
 function nhomQuyCach_(hang) {
   const nhom = {};
   Object.keys(hang).forEach(ma => { const g = goc2_(hang[ma].ten); (nhom[g] = nhom[g] || []).push(ma); });
@@ -725,7 +819,7 @@ function datHangNCC_() {
   const hd = tab_('KV_HoaDon'), hh = tab_('KV_HangHoa'), nh = tab_('KV_NhapHang'), lh = tab_('KV_LoHan');
   const hang = hang_(hh), rows = hdRows_(hd), nhap = giaVonThuc_(nh), qc = nhomQuyCach_(hang), tk = tonTheoKho_(), coKho = !!tk.ma, gui = loGuiCty_(lh);
   const T = today_(), kT = key_(T), k30 = key_(addDays_(T, -30)), k60 = key_(addDays_(T, -60));
-  const nguong = AN2.CHO_HANG_NGAY + 14;
+  const nguong = AN2.CHO_HANG_NGAY + 7;
 
   // Bán ra quy về quy cách nhỏ nhất của nhóm
   const ban = {};
@@ -761,7 +855,7 @@ function datHangNCC_() {
 
     // 1) Kho 21 thiếu mà Kho 31 còn: đề xuất chuyển trước
     if (ton31 > 0 && ngay21 < nguong) {
-      const sl = Math.min(ton31, Math.max(1, Math.ceil(rate * 37 - ton21)));
+      const sl = slChuyenKho_(rate, ton31, coThung_(hang, qc, b));
       const gapC = ngay21 < 7; if (gapC) nChuyenGap++;
       chuyen.push({ v: ngay21, s: (gapC ? 'GẤP ' : '') + ngan_(h.ten, 50) + ': Kho 21 còn ' + so_(ton21) + ' (đủ ~' + Math.floor(ngay21) + ' ngày), Kho 31 còn ' + so_(ton31) +
         ' → chuyển ' + so_(sl) + ' ' + dvt + (sl < ton31 ? '' : ' (hết Kho 31)') + ghiGui });
@@ -770,7 +864,7 @@ function datHangNCC_() {
     // 2) Tính cả Kho 31 mà vẫn thiếu thì mới đặt nhà cung cấp
     if (ngayTong >= nguong) return;
     if (canHan[b] !== undefined) { khongDat.push(ngan_(h.ten, 50) + ': còn lô cận hạn ' + canHan[b] + ' ngày, đẩy lô này trước'); return; }
-    const canBase = Math.ceil(rate * 37 - ton21 - ton31); if (canBase <= 0) return;
+    const canBase = Math.ceil(rate * (AN2.CHO_HANG_NGAY + 7) - ton21 - ton31); if (canBase <= 0) return;
 
     // Quy cách nhập: mã trong nhóm được nhập nhiều lần nhất
     const g = goc2_(h.ten), maNhom = qc.nhom[g] || [b];
@@ -812,17 +906,17 @@ function datHangNCC_() {
   });
   const chuaGap = nccs.filter(k => !datTheoNCC[k].gap).sort((a, b) => datTheoNCC[b].tien - datTheoNCC[a].tien)
     .map(k => k + ': ' + datTheoNCC[k].ds.length + ' mã, ' + money_(datTheoNCC[k].tien));
-  if (chuaGap.length) sec.push({ title: '🕒 NHÀ CUNG CẤP CHƯA GẤP (tồn còn 7–21 ngày, đặt tuần sau cũng được)', lines: chuaGap });
+  if (chuaGap.length) sec.push({ title: '🕒 NHÀ CUNG CẤP CHƯA GẤP (tồn còn 7–14 ngày, đặt tuần sau cũng được)', lines: chuaGap });
   const ghiKho = coKho
     ? 'Tồn: Kho 21 (Kho 21 Tô Hiệu) là kho bán; Kho 31 (Kho kế hoạch, gửi công ty) được tính trước khi đặt mới. Kho 21 thiếu mà Kho 31 còn thì đề xuất chuyển trước, chỉ đặt nhà cung cấp phần còn thiếu. Lô ghi "gửi", "công ty nợ", "đăng ký gửi công ty" là hàng còn ở công ty: không tính tồn, ghi riêng "gửi công ty".'
     : '⚠️ ' + tk.loi + ' → tồn đang là TỔNG Kho 21 + Kho 31 (đã trừ lô gửi công ty), chưa đề xuất chuyển Kho 31 → Kho 21; anh xem Kho 31 trước khi đặt.';
   mail_('Đặt hàng NCC tuần ' + dmy_(T) + ': ' + (chuyen.length ? chuyen.length + ' mã chuyển kho, ' : '') + nGap + ' mã đặt gấp khoảng ' + money_(tienGap) + ' (cả tuần ' + soMa + ' mã, ' + money_(tong) + ')',
     'Nhịp bán = trung bình có trọng số (30 ngày gần x2, 30 ngày trước x1), gói/hộp/thùng cùng hàng đã quy đổi chung. Đặt khi tồn đủ bán dưới ' + nguong +
-    ' ngày (chờ hàng ' + AN2.CHO_HANG_NGAY + ' ngày [ước tính] + 14 ngày dự phòng); số lượng = đủ bán 37 ngày trừ tồn. Giá = giá thực phiếu nhập gần nhất.' +
+    ' ngày (chờ hàng ' + AN2.CHO_HANG_NGAY + ' ngày [ước tính] + 7 ngày); số lượng = đủ bán 7 ngày sau khi hàng về, trừ tồn. Giá = giá thực phiếu nhập gần nhất.' +
     '\n' + ghiKho +
     '\nChỉ đề xuất: không tạo phiếu, không nhắn nhà cung cấp. Anh duyệt nhà nào thì nhắn em "soạn tin đặt hàng NCC X".',
     sec.concat([
-      { title: '💵 TỔNG TIỀN DỰ KIẾN', lines: nccs.length ? ['Mã gấp: ' + money_(tienGap) + ' cho ' + nGap + ' mã', 'Tất cả: ' + money_(tong) + ' cho ' + soMa + ' mã, ' + nccs.length + ' nhà cung cấp (đủ bán 37 ngày)'] : ['Tuần này chỉ cần chuyển kho, chưa cần đặt nhà cung cấp'] },
+      { title: '💵 TỔNG TIỀN DỰ KIẾN', lines: nccs.length ? ['Mã gấp: ' + money_(tienGap) + ' cho ' + nGap + ' mã', 'Tất cả: ' + money_(tong) + ' cho ' + soMa + ' mã, ' + nccs.length + ' nhà cung cấp (đủ bán 7 ngày sau khi hàng về)'] : ['Tuần này chỉ cần chuyển kho, chưa cần đặt nhà cung cấp'] },
       { title: '📈 NHỊP BÁN TĂNG MẠNH (≥ 1,5 lần, có thể do mùa bệnh)', lines: tang.sort((a, b) => b.v - a.v).map(x => x.s), max: 10 },
       { title: '⛔ KHÔNG NÊN ĐẶT THÊM / CẦN BỔ SUNG', lines: khongDat, max: 15 },
     ]));
@@ -923,4 +1017,5 @@ function baoCaoThang_() {
       { title: '📝 LƯU Ý CHO KẾ TOÁN', lines: luuY },
     ]);
 }
+
 
