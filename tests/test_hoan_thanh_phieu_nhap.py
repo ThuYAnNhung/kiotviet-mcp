@@ -114,3 +114,15 @@ def test_doc_ngay_hsd():
     assert main.doc_ngay_hsd("09/2029") == date(2029, 9, 30)
     assert main.doc_ngay_hsd("02/2028") == date(2028, 2, 29)
     assert main.doc_ngay_hsd("14.09.2029") == date(2029, 9, 14)
+
+
+def test_giu_chiet_khau_phieu_khi_ghi_lo(kv):
+    kv["phieu"]["discount"] = 100000
+    main.hoan_thanh_phieu_nhap("PN004400", lo_han="SP000714 | L2612 | 14/09/2029", xac_nhan=True)
+    assert [b["discount"] for b in kv["put"]] == [100000, 100000]
+
+
+def test_phieu_khong_phai_kho_21_khong_dung(kv):
+    kv["phieu"]["branchName"] = "Kho kế hoạch (gửi công ty)"
+    kq = main.hoan_thanh_phieu_nhap("PN004400", xac_nhan=True)
+    assert kq.startswith("⛔") and "Kho 21" in kq and not kv["put"]

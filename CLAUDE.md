@@ -41,7 +41,7 @@ Claude đọc file này mỗi khi mở repo `kiotviet-mcp`. Áp dụng cho code,
 
 ## Quy trình nhập hàng NCC (anh An chốt 14/12/2026)
 
-1. Anh gửi bảng kê/đơn nhập → kiểm số học, gọi `tao_phieu_nhap_tam` với `xac_nhan=False` (xem trước, so giá phiếu nhập gần nhất của NCC). **Lệch giá → dừng, báo anh giá cũ/giá mới**, không làm phiếu. Khớp → `xac_nhan=True` (Lưu tạm). Chi nhánh "Tô Hiệu" = nhập vào Kho 21.
+1. Anh gửi bảng kê/đơn nhập → kiểm số học, gọi `tao_phieu_nhap_tam` với `xac_nhan=False` (xem trước, so giá phiếu nhập gần nhất của NCC). **Lệch giá → dừng, báo anh giá cũ/giá mới**, không làm phiếu. Khớp → `xac_nhan=True` (Lưu tạm). **Mọi phiếu nhập vào Kho 21** (chi nhánh "Tô Hiệu", anh An chốt 14/12/2026; công cụ không cho chọn chi nhánh khác). Bảng kê có chiết khấu thì ghi cột chiết khấu (tiền/đv hoặc %) và `chiet_khau_phieu`; `tong_tien` = tổng phải trả sau chiết khấu. Công cụ chặn trùng với phiếu tạm và phiếu đã nhập (kể cả nhập tay) của NCC trong 7 ngày; ghi số bảng kê vào `ghi_chu`.
 2. Anh gửi **ảnh lô/hạn dùng** trên bao bì → trợ lý tự đọc ảnh, lập bảng `mã hàng | số lô | hạn dùng`, đưa anh xác nhận. Chữ mờ/không chắc → hỏi anh, không đoán.
 3. Anh nói **DUYỆT** phiếu nào → gọi `hoan_thanh_phieu_nhap` (xem trước rồi `xac_nhan=True`) để hoàn thành cho bán được. Món chưa có lô từ ảnh: lấy **lô của phiếu nhập gần nhất** (`cach_chon_lo="gan_nhat"`, mặc định) hoặc **lô hạn dùng lâu nhất** (`"han_lau_nhat"`); không có thì hỏi anh.
 4. Công cụ ghi lô vào phiếu tạm trước, đọc lại; KiotViet không giữ lô thì dừng (phiếu vẫn tạm), báo anh em nhập lô tay theo bảng. Xong báo mã phiếu, trạng thái, tổng tiền, lô từng dòng.
