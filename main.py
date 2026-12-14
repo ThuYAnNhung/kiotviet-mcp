@@ -52,8 +52,9 @@ TOKEN_URL = "https://id.kiotviet.vn/connect/token"
 API_URL = "https://public.kiotapi.com"  # Public API KiotViet (bán lẻ)
 
 # Server CHỈ ĐỌC dữ liệu KiotViet (GET), không sửa/xoá gì. Ngoại lệ duy nhất (anh An duyệt 14/12/2026):
-# công cụ tao_phieu_nhap_tam được POST /purchaseorders để tạo phiếu nhập ở trạng thái PHIẾU TẠM (isDraft),
-# không bao giờ hoàn thành phiếu, không sửa/xoá phiếu nào.
+# tao_phieu_nhap_tam được POST /purchaseorders tạo phiếu nhập ở trạng thái PHIẾU TẠM (isDraft);
+# hoan_thanh_phieu_nhap được PUT /purchaseorders/{id} để điền lô/HSD và hoàn thành một PHIẾU TẠM khi anh An duyệt.
+# Không xoá phiếu, không sửa phiếu đã hoàn thành, không sửa số lượng/đơn giá.
 
 # Token sống ~24 giờ: giữ lại dùng chung, chỉ xin mới khi sắp hết hạn hoặc bị từ chối (401).
 _token = {"value": None, "het_han": 0.0}
@@ -175,7 +176,7 @@ def cong_cu(fn):
 
 
 def cong_cu_ghi(fn):
-    """Đăng ký công cụ MCP có GHI KiotViet. Chỉ dùng cho tao_phieu_nhap_tam (anh An duyệt 14/12/2026)."""
+    """Đăng ký công cụ MCP có GHI KiotViet. Chỉ tao_phieu_nhap_tam và hoan_thanh_phieu_nhap (anh An duyệt 14/12/2026)."""
     return _dang_ky(fn, chi_doc=False)
 
 
@@ -1550,8 +1551,23 @@ NGAY_CHONG_TRUNG = 3
 
 
 def goi_api_post(duong_dan: str, body: dict) -> dict:
-    """POST tới Public API KiotViet (chỉ tao_phieu_nhap_tam dùng). Không tự thử lại khi lỗi máy chủ (5xx/timeout)
-    để không tạo phiếu 2 lần; chỉ thử lại khi KiotViet từ chối vì gọi quá nhanh (420/429, chưa xử lý gì)."""
+    """POST tới Public API KiotViet (chỉ tao_phieu_nhap_tam dùng)."""
+    return _goi_ghi("post", duong_dan, body)
+
+
+def goi_api_put(duong_dan: str, body: dict) -> dict:
+    """PUT tới Public API KiotViet (chỉ hoan_thanh_phieu_nhap dùng, sửa phiếu TẠM)."""
+    return _goi_ghi("put", duong_dan, body)
+
+
+def xoa_cache_api() -> None:
+    with _api_cache_lock:
+        _api_cache.clear()
+
+
+def _goi_ghi(kieu: str, duong_dan: str, body: dict) -> dict:
+    """Ghi KiotViet. Không tự thử lại khi lỗi máy chủ (5xx/timeout) để không ghi 2 lần;
+    chỉ thử lại khi KiotViet từ chối vì gọi quá nhanh (420/429, chưa xử lý gì). Ghi xong xoá bộ nhớ GET."""
     token = get_access_token()
     if not token:
         raise LoiKiotViet("Không lấy được token xác thực KiotViet (kiểm tra CLIENT_ID / CLIENT_SECRET).")
@@ -1560,7 +1576,12 @@ def goi_api_post(duong_dan: str, body: dict) -> dict:
     while True:
         headers = {"Retailer": RETAILER, "Authorization": f"Bearer {token}", "Content-Type": "application/json"}
         _gian_nhip()
-        res = requests.post(f"{API_URL}{duong_dan}", json=body, headers=headers, timeout=30)
+        if kieu == "post":
+            res = requests.post(f"{API_URL}{duong_dan}", json=body, headers=headers, timeout=30)
+        elif kieu == "put":
+            res = requests.put(f"{API_URL}{duong_dan}", json=body, headers=headers, timeout=30)
+        else:
+            raise ValueError(kieu)
         if res.status_code == 401 and not da_lam_moi_token:
             da_lam_moi_token = True
             token = get_access_token(lam_moi=True)
@@ -1572,7 +1593,9 @@ def goi_api_post(duong_dan: str, body: dict) -> dict:
             lan_qua_tai += 1
             continue
         if res.status_code != 200:
+            xoa_cache_api()
             raise LoiKiotViet(f"KiotViet không nhận phiếu (Mã: {res.status_code}): {res.text[:500]}")
+        xoa_cache_api()
         return res.json()
 
 
@@ -1789,6 +1812,221 @@ def tao_phieu_nhap_tam(nha_cung_cap: str, danh_sach_hang: str, tong_tien: float,
                           f"Chi nhánh: {doc_lai.get('branchName') or cn.get('branchName')} | "
                           f"NCC: {doc_lai.get('supplierName') or ncc.get('name')}", *kiem, ""] + bang
                          + ["", "Lô/hạn dùng: anh em bổ sung trên KiotViet rồi mới bấm Hoàn thành."])
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
+    except Exception as e:
+        return f"Lỗi xử lý: {e}"
+
+
+# ---- Lô/hạn dùng cho phiếu nhập tạm và HOÀN THÀNH phiếu khi anh An duyệt (14/12/2026) ----
+# Anh An: phiếu nào anh bảo DUYỆT thì hoàn thành luôn để bán. Lô/HSD lấy theo thứ tự: (1) lô anh gửi (ảnh lô/hạn
+# sản phẩm, trợ lý bóc tách rồi đưa anh xác nhận), (2) lô của phiếu nhập gần nhất của món đó, hoặc lô hạn dùng
+# lâu nhất đang có.
+# Tài liệu Public API (bản 2.2) ghi tạo/sửa phiếu nhập CHƯA hỗ trợ hàng lô/date. Vì vậy công cụ THỬ AN TOÀN trước:
+# ghi lô vào phiếu nhưng vẫn để phiếu tạm, đọc lại; KiotViet giữ đúng lô cho mọi dòng thì mới hoàn thành.
+# KiotViet không giữ lô → DỪNG, phiếu vẫn là phiếu tạm, báo anh em nhập lô tay trên KiotViet.
+
+def tim_phieu_nhap(ma_phieu: str, so_ngay: int = 60) -> dict | None:
+    """Tìm phiếu nhập theo mã trong so_ngay gần đây (mọi trạng thái), trả chi tiết đầy đủ."""
+    ma = ma_phieu.strip().upper()
+    params = {"fromPurchaseDate": (date.today() - timedelta(days=so_ngay)).isoformat(),
+              "orderBy": "purchaseDate", "orderDirection": "Desc", "pageSize": 100}
+    for trang in range(20):
+        data = (goi_api("/purchaseorders", {**params, "currentItem": trang * 100}) or {}).get("data") or []
+        for pn in data:
+            if (pn.get("code") or "").upper() == ma:
+                return goi_api(f"/purchaseorders/{pn['id']}") or pn
+        if len(data) < 100:
+            break
+    return None
+
+
+def _ma_dong(ct: dict) -> str:
+    return (ct.get("productCode") or ct.get("ProductCode") or "").upper()
+
+
+def doc_ngay_hsd(s: str) -> date:
+    s = (s or "").strip()
+    for kieu in ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d", "%m/%Y", "%m-%Y", "%m.%Y"):
+        try:
+            d = datetime.strptime(s, kieu).date()
+            if kieu.startswith("%m"):   # chỉ có tháng/năm (bao bì hay ghi vậy) → ngày cuối tháng
+                d = (d.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+            return d
+        except ValueError:
+            continue
+    raise ValueError(f"hạn dùng '{s}' không đọc được (ghi dd/mm/yyyy hoặc mm/yyyy)")
+
+
+def doc_lo_han(lo_han: str) -> dict:
+    """'mã hàng | số lô | hạn dùng' mỗi dòng → {MÃ: {lo, hsd}}."""
+    kq = {}
+    for dong in re.split(r"[\n;]+", lo_han or ""):
+        dong = dong.strip()
+        if not dong:
+            continue
+        phan = [x.strip() for x in dong.split("|")]
+        if len(phan) != 3 or not all(phan):
+            raise ValueError(f"Dòng lô '{dong}' sai mẫu. Mẫu đúng: mã hàng | số lô | hạn dùng")
+        kq[phan[0].upper()] = {"lo": phan[1], "hsd": doc_ngay_hsd(phan[2]), "nguon": "anh gửi"}
+    return kq
+
+
+def lo_goi_y(ma_hang: str, cach_chon: str) -> dict | None:
+    """Lô gợi ý cho 1 mã: cach_chon 'gan_nhat' = lô của phiếu nhập ĐÃ NHẬP gần nhất có lô;
+    'han_lau_nhat' = lô còn tồn có hạn dùng xa nhất. Không có thì thử cách còn lại."""
+    def tu_phieu_gan_nhat():
+        params = {"status": PHIEU_NHAP_DA_NHAP, "fromPurchaseDate": (date.today() - timedelta(days=365)).isoformat(),
+                  "orderBy": "purchaseDate", "orderDirection": "Desc", "pageSize": 100}
+        for trang in range(3):
+            data = (goi_api("/purchaseorders", {**params, "currentItem": trang * 100}) or {}).get("data") or []
+            for pn in data:
+                for ct in chi_tiet_phieu_nhap(pn):
+                    lo = ct.get("productBatchExpire") or {}
+                    if _ma_dong(ct) == ma_hang.upper() and lo.get("batchName"):
+                        return {"lo": lo["batchName"], "hsd": doc_ngay(lo.get("expireDate")),
+                                "nguon": f"lô phiếu nhập gần nhất {pn.get('code')}"}
+            if len(data) < 100:
+                break
+        return None
+
+    def han_lau_nhat():
+        sp = goi_api(f"/products/code/{quote(ma_hang, safe='')}", {"includeBatchExpires": "true"}) or {}
+        ds = [l for l in sp.get("productBatchExpires") or [] if l.get("batchName") and doc_ngay(l.get("expireDate"))
+              and not la_lo_gui_cong_ty(l.get("batchName") or "")]
+        if not ds:
+            return None
+        l = max(ds, key=lambda x: doc_ngay(x.get("expireDate")))
+        return {"lo": l["batchName"], "hsd": doc_ngay(l.get("expireDate")), "nguon": "lô hạn dùng lâu nhất đang có"}
+
+    thu = [tu_phieu_gan_nhat, han_lau_nhat] if cach_chon == "gan_nhat" else [han_lau_nhat, tu_phieu_gan_nhat]
+    for f in thu:
+        kq = f()
+        if kq:
+            return kq
+    return None
+
+
+def _body_phieu(pn: dict, dong: list[dict], nhap_xong: bool) -> dict:
+    ct = []
+    for d in dong:
+        x = {"productCode": d["ma"], "quantity": d["sl"], "price": d["gia"], "discount": d.get("giam") or 0}
+        if d.get("lo"):
+            hsd = d["lo"]["hsd"].strftime("%Y-%m-%dT00:00:00")
+            # Tài liệu chưa ghi trường lô khi gửi lên: gửi cả 2 kiểu tên (giống response và giống SDK),
+            # KiotViet bỏ qua trường không biết. Đọc lại phiếu để biết KiotViet có nhận không.
+            x["productBatchExpire"] = {"batchName": d["lo"]["lo"], "expireDate": hsd}
+            x["batches"] = [{"batchName": d["lo"]["lo"], "quantity": d["sl"], "expireDate": hsd, "expiredDate": hsd}]
+        ct.append(x)
+    return {"purchaseDate": pn.get("purchaseDate"), "branchId": pn.get("branchId"),
+            "supplier": {"code": pn.get("supplierCode"), "name": pn.get("supplierName")},
+            "description": pn.get("description") or "", "isDraft": not nhap_xong, "purchaseOrderDetails": ct}
+
+
+def _kiem_lo(pn_doc_lai: dict, dong: list[dict]) -> list[str]:
+    """Các dòng mà KiotViet chưa giữ đúng lô/HSD đã gửi."""
+    loi = []
+    ct_kv = pn_doc_lai.get("purchaseOrderDetails") or []
+    for d in dong:
+        if not d.get("lo"):
+            continue
+        c = next((c for c in ct_kv if _ma_dong(c) == d["ma"].upper()), None)
+        lo = (c or {}).get("productBatchExpire") or {}
+        if (lo.get("batchName") or "").strip().upper() != d["lo"]["lo"].strip().upper() \
+                or doc_ngay(lo.get("expireDate")) != d["lo"]["hsd"]:
+            loi.append(f"{d['ma']}: gửi lô {d['lo']['lo']} HSD {ngay_vn(d['lo']['hsd'])}, KiotViet giữ "
+                       f"{lo.get('batchName') or 'không có lô'} {ngay_vn(doc_ngay(lo.get('expireDate')))}")
+    return loi
+
+
+@cong_cu_ghi
+def hoan_thanh_phieu_nhap(ma_phieu: str, lo_han: str = "", cach_chon_lo: str = "gan_nhat",
+                          xac_nhan: bool = False) -> str:
+    """Điền lô/hạn dùng và HOÀN THÀNH một phiếu nhập đang là PHIẾU TẠM (để bán được). CHỈ gọi xac_nhan=True khi
+    anh An đã nói DUYỆT phiếu đó. Không sửa số lượng, đơn giá; không xoá phiếu; phiếu đã hoàn thành thì không đụng.
+
+    ma_phieu: mã phiếu nhập tạm, vd PN004400.
+    lo_han: lô anh gửi (vd bóc từ ảnh lô/hạn trên bao bì, ĐÃ đưa anh xác nhận), mỗi dòng
+        'mã hàng | số lô | hạn dùng (dd/mm/yyyy hoặc mm/yyyy)'. Món nào không ghi thì tự chọn theo cach_chon_lo.
+    cach_chon_lo: 'gan_nhat' (mặc định) = lô của phiếu nhập gần nhất của món đó; 'han_lau_nhat' = lô còn tồn có hạn
+        dùng xa nhất. Không có thì thử cách còn lại; vẫn không có thì DỪNG, hỏi anh lô.
+    xac_nhan: False (mặc định) = chỉ xem trước bảng lô sẽ điền. True = điền lô và hoàn thành.
+
+    Cách làm khi xac_nhan=True: (1) ghi lô vào phiếu, vẫn để PHIẾU TẠM, đọc lại; (2) KiotViet giữ đúng lô mọi dòng
+    mới hoàn thành phiếu, đọc lại kiểm trạng thái + lô. KiotViet không giữ lô → dừng, phiếu vẫn là phiếu tạm.
+    """
+    try:
+        try:
+            lo_anh = doc_lo_han(lo_han)
+        except ValueError as e:
+            return f"⛔ Không làm: {e}"
+        if cach_chon_lo not in ("gan_nhat", "han_lau_nhat"):
+            return "⛔ Không làm: cach_chon_lo chỉ nhận 'gan_nhat' hoặc 'han_lau_nhat'."
+        pn = tim_phieu_nhap(ma_phieu)
+        if not pn:
+            return f"⛔ Không tìm thấy phiếu nhập {ma_phieu} trong 60 ngày gần đây."
+        if pn.get("status") != PHIEU_NHAP_TAM:
+            return (f"⛔ Không làm: phiếu {pn.get('code')} đang ở trạng thái "
+                    f"'{pn.get('statusValue') or pn.get('status')}', không phải phiếu tạm.")
+        ct = pn.get("purchaseOrderDetails") or []
+        if not ct:
+            return f"⛔ Không làm: phiếu {pn.get('code')} không có dòng hàng."
+        thua = set(lo_anh) - {_ma_dong(c) for c in ct}
+        if thua:
+            return f"⛔ Không làm: mã {', '.join(sorted(thua))} không có trong phiếu {pn.get('code')}."
+
+        dong, thieu, bang = [], [], []
+        bang.append("| Mã hàng | Tên hàng | SL | Đơn giá | Lô | Hạn dùng | Nguồn lô |")
+        bang.append("|---|---|---:|---:|---|---|---|")
+        for c in ct:
+            ma = _ma_dong(c)
+            sp = goi_api(f"/products/code/{quote(ma, safe='')}") or {}
+            can_lo = bool(sp.get("isBatchExpireControl"))
+            lo = lo_anh.get(ma) or (lo_goi_y(ma, cach_chon_lo) if can_lo else None)
+            if can_lo and (not lo or not lo.get("hsd")):
+                thieu.append(ma)
+            gia = c.get("price") or 0
+            try:
+                giam = float(c.get("discount") or 0)
+            except (TypeError, ValueError):
+                giam = 0
+            d = {"ma": c.get("productCode") or c.get("ProductCode"), "sl": c.get("quantity") or 0,
+                 "gia": gia, "giam": giam, "lo": lo}
+            dong.append(d)
+            bang.append(f"| {o_bang(d['ma'])} | {o_bang(c.get('productName') or sp.get('fullName'))} | {d['sl']:g}"
+                        f" | {so(gia - giam)} | {o_bang(lo['lo']) if lo else ('⚠️ THIẾU' if can_lo else 'không quản lý lô')}"
+                        f" | {ngay_vn(lo['hsd']) if lo else ''} | {lo['nguon'] if lo else ''} |")
+        dau = [f"Phiếu {pn.get('code')} | NCC: {pn.get('supplierName')} | Chi nhánh: {pn.get('branchName')}"
+               f" | Tổng: {so(pn.get('total'))} | Trạng thái: phiếu tạm", ""] + bang
+        het_han = [d["ma"] for d in dong if d.get("lo") and d["lo"]["hsd"] and d["lo"]["hsd"] <= date.today()]
+        if thieu:
+            return "\n".join([f"⛔ DỪNG: chưa có lô/hạn dùng cho {', '.join(thieu)}. Anh gửi ảnh lô/hạn hoặc ghi lô.", ""] + dau)
+        if het_han:
+            return "\n".join([f"⛔ DỪNG: lô của {', '.join(het_han)} đã hết hạn. Anh kiểm lại lô.", ""] + dau)
+        if not xac_nhan:
+            return "\n".join(["XEM TRƯỚC (chưa ghi gì lên KiotViet). Anh An DUYỆT thì gọi lại với xac_nhan=True.", ""] + dau)
+
+        # Bước 1: ghi lô, vẫn để phiếu tạm, đọc lại
+        goi_api_put(f"/purchaseorders/{pn['id']}", _body_phieu(pn, dong, nhap_xong=False))
+        doc_lai = goi_api(f"/purchaseorders/{pn['id']}") or {}
+        loi = _kiem_lo(doc_lai, dong)
+        if loi or doc_lai.get("status") != PHIEU_NHAP_TAM:
+            return "\n".join(["⛔ DỪNG, CHƯA HOÀN THÀNH: KiotViet API không giữ đúng lô/hạn dùng (phiếu vẫn là phiếu tạm).",
+                              *loi, "Anh em nhập lô theo bảng dưới trên KiotViet rồi bấm Hoàn thành.", ""] + dau)
+        if abs((doc_lai.get("total") or 0) - (pn.get("total") or 0)) > 0.5:
+            return "\n".join([f"⛔ DỪNG, CHƯA HOÀN THÀNH: tổng tiền đổi từ {so(pn.get('total'))} thành "
+                              f"{so(doc_lai.get('total'))} sau khi ghi lô. Anh kiểm phiếu.", ""] + dau)
+
+        # Bước 2: hoàn thành, đọc lại
+        goi_api_put(f"/purchaseorders/{pn['id']}", _body_phieu(pn, dong, nhap_xong=True))
+        cuoi = goi_api(f"/purchaseorders/{pn['id']}") or {}
+        loi = _kiem_lo(cuoi, dong)
+        xong = cuoi.get("status") == PHIEU_NHAP_DA_NHAP
+        kiem = [f"Trạng thái: {cuoi.get('statusValue') or cuoi.get('status')}" + (" ✅" if xong else " ⚠️ chưa hoàn thành"),
+                f"Tổng tiền: {so(cuoi.get('total'))}" + (" ✅" if abs((cuoi.get('total') or 0) - (pn.get('total') or 0)) <= 0.5 else " ⚠️ khác trước")]
+        kiem += [f"⚠️ {x}" for x in loi] or ["Lô/hạn dùng: khớp từng dòng ✅"]
+        return "\n".join([(f"✅ ĐÃ HOÀN THÀNH phiếu nhập {cuoi.get('code') or pn.get('code')}." if xong and not loi
+                           else f"⚠️ Phiếu {pn.get('code')} cần anh kiểm ngay trên KiotViet."), *kiem, ""] + bang)
     except LoiKiotViet as e:
         return f"Lỗi: {e}"
     except Exception as e:
