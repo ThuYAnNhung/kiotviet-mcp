@@ -1,5 +1,7 @@
 /**
  * AN NHUNG – BÁO CÁO ĐÊM BẰNG CODE (Google Apps Script, chạy trong Sheet "Bộ não An Nhung")
+ * Bản 1.3.1 (07/12/2026): tiêu đề email tồn kho đếm lô dưới 90 ngày; gộp các quy cách (gói/hộp/thùng) của cùng hàng, cùng lô
+ *   trong mục cận date, hết hạn, gửi công ty để không lặp dòng.
  * Bản 1.3 (07/12/2026) – bản đưa lên GitHub: email, ID Sheet đọc từ Script Properties (xem README.md cạnh file này);
  *   tồn bán được trừ lô "gửi / công ty nợ / đăng ký gửi công ty"; cận date 2 mức (< 6 tháng để biết, < 90 ngày đẩy deal).
  * Bản 1.2 (06/12/2026): Lời lỗ hôm qua, Tồn kho + cận date, Giá vốn thực + lãi mỏng, Khách giảm, Khách lâu chưa mua,
@@ -351,7 +353,7 @@ function baoCaoTonKho_() {
     const b = ban[ma] || { q30: 0, last: 0 };
     const rate = b.q30 / 30;
     const g0 = gui[ma] || 0;
-    if (g0 > 0) guiCty.push({ v: g0, s: h.ten + ': ' + so_(g0) + ' (còn ở công ty, chưa tính tồn bán được)' });
+    if (g0 >= 0.005) guiCty.push({ g: goc_(h.ten), ton: g0, v: g0, s: h.ten + ': ' + so_(g0) + ' (còn ở công ty, chưa tính tồn bán được)' });
     const ton = kho && kho[ma] ? kho[ma].k21 : Math.max(0, h.ton - g0);
     if (rate > 0) {
       const ngay = ton / rate;
@@ -365,7 +367,10 @@ function baoCaoTonKho_() {
     const g = goc_(h.ten);
     if (h.ton > 0 && (banNhom[g] || 0) < k60 && !daBaoNhom[g]) { daBaoNhom[g] = 1; tonLau.push({ v: h.ton * h.gv, s: h.ten + ': tồn ' + so_(h.ton) + ', vốn nằm kho ' + money_(h.ton * h.gv) + ((banNhom[g] || 0) ? '' : ', không bán trong dữ liệu đang có (cả các quy cách)') }); }
   });
-  sapHet.sort((a, b) => a.v - b.v); daHet.sort((a, b) => b.v - a.v); tonLau.sort((a, b) => b.v - a.v); guiCty.sort((a, b) => b.v - a.v);
+  sapHet.sort((a, b) => a.v - b.v); daHet.sort((a, b) => b.v - a.v); tonLau.sort((a, b) => b.v - a.v);
+  // Cùng một hàng nhiều quy cách (gói/hộp/thùng) là quy đổi của nhau: chỉ giữ dòng số lượng lớn nhất (quy cách nhỏ nhất)
+  const motDong_ = (ds, khoa) => { const best = {}; ds.forEach(x => { const k = khoa(x); if (!best[k] || x.ton > best[k].ton) best[k] = x; }); return ds.filter(x => best[khoa(x)] === x); };
+  const guiGon = motDong_(guiCty, x => x.g).sort((a, b) => b.v - a.v);
 
   // Lô cận date
   const cl = { ma: col_(lh, 'Mã hàng'), ten: col_(lh, 'Tên hàng'), lo: col_(lh, 'Số lô'), han: col_(lh, 'Hạn dùng'), ton: col_(lh, 'Tồn theo lô'), con: col_(lh, 'Còn (ngày)') };
@@ -377,10 +382,12 @@ function baoCaoTonKho_() {
     const goiY = Object.keys(km).sort((a, b) => km[b] - km[a]).slice(0, 3).join(', ');
     const hd_ = date_(r[cl.han]);
     const s = ten + ' – lô ' + r[cl.lo] + ', ' + so_(ton) + ' đơn vị, hạn ' + (hd_ ? Utilities.formatDate(hd_, AN.TZ, 'dd/MM/yyyy') : r[cl.han]);
-    if (con < 0) hetHan.push({ v: ton, s: s });
-    else if (con < CAN_DATE_DEAL_) canDate.push({ v: con, s: '🔥 ' + (con <= 30 ? 'GẤP ' : '') + 'còn ' + con + ' ngày: ' + s + (goiY ? '. Mời: ' + goiY : '') });
-    else if (con < CAN_DATE_BIET_) canDate6.push({ v: con, s: 'còn ' + con + ' ngày: ' + s });
+    const lo = { ton: ton, k: goc_(ten) + '|' + r[cl.lo] + '|' + r[cl.han] };
+    if (con < 0) hetHan.push(Object.assign(lo, { v: ton, s: s }));
+    else if (con < CAN_DATE_DEAL_) canDate.push(Object.assign(lo, { v: con, s: '🔥 ' + (con <= 30 ? 'GẤP ' : '') + 'còn ' + con + ' ngày: ' + s + (goiY ? '. Mời: ' + goiY : '') }));
+    else if (con < CAN_DATE_BIET_) canDate6.push(Object.assign(lo, { v: con, s: 'còn ' + con + ' ngày: ' + s }));
   });
+  [canDate, canDate6, hetHan].forEach(ds => { const gon = motDong_(ds, x => x.k); ds.length = 0; gon.forEach(x => ds.push(x)); });
   canDate.sort((a, b) => a.v - b.v); canDate6.sort((a, b) => a.v - b.v); hetHan.sort((a, b) => b.v - a.v);
 
   const giaVon = [];
@@ -394,7 +401,7 @@ function baoCaoTonKho_() {
 
   const canhBao = [stale_(hh, 6), stale_(lh, 6)].filter(String);
   if (!kho) canhBao.push('Tồn kho đang là TỔNG Kho 21 + Kho 31 (đã trừ lô gửi công ty) vì chưa có tab KV_TonTheoKho mới: hàng có thể đã hết ở Kho 21 mà chưa báo được; chưa đề xuất chuyển Kho 31 → Kho 21.');
-  mail_('Tồn kho ' + dmy_(T) + ': ' + daHet.length + ' món hết, ' + sapHet.length + ' sắp hết, ' + canDate.filter(x => x.v <= 60).length + ' lô cận date ≤ 60 ngày',
+  mail_('Tồn kho ' + dmy_(T) + ': ' + daHet.length + ' món hết, ' + sapHet.length + ' sắp hết, ' + canDate.length + ' lô cận date dưới 90 ngày' + (hetHan.length ? ', ' + hetHan.length + ' lô hết hạn' : ''),
     canhBao.length ? '⚠️ ' + canhBao.join('\n⚠️ ') : '',
     [
       { title: '📦 ĐÃ HẾT MÀ ĐANG BÁN CHẠY', lines: daHet.map(x => x.s) },
@@ -403,7 +410,7 @@ function baoCaoTonKho_() {
       { title: '🔥 CẬN DATE DƯỚI 90 NGÀY – ĐẨY DEAL', lines: canDate.map(x => x.s), max: 15 },
       { title: '⛔ LÔ ĐÃ HẾT HẠN CÒN TỒN', lines: hetHan.map(x => x.s), max: 10 },
       { title: '⏳ CẬN DATE 90 NGÀY – 6 THÁNG (để biết)', lines: canDate6.map(x => x.s), max: 10 },
-      { title: '🏢 GỬI CÔNG TY (lô ghi "gửi"/"công ty nợ", không tính tồn bán được, còn lấy được)', lines: guiCty.map(x => x.s), max: 10 },
+      { title: '🏢 GỬI CÔNG TY (lô ghi "gửi"/"công ty nợ", không tính tồn bán được, còn lấy được)', lines: guiGon.map(x => x.s), max: 10 },
       { title: '🕒 TỒN LÂU 60+ NGÀY KHÔNG BÁN (vốn lớn nhất)', lines: tonLau.map(x => x.s), max: 10 },
       { title: '⚠️ GIÁ VỐN LỆCH LỚN', lines: giaVon, max: 8 },
       { title: '✅ VIỆC ANH CẦN LÀM', lines: ['Đặt/chuyển hàng cho mục đã hết và sắp hết', 'Đẩy lô cận date cho khách gợi ý', 'Xử lý lô hết hạn còn tồn', 'Sửa giá vốn lệch lớn trên KiotViet'] },
