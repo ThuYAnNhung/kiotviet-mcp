@@ -256,7 +256,7 @@ Chi tiết từng mẫu xem [`infographic/README.md`](infographic/README.md). Ph
 Cần Python 3.10+ và **ffmpeg** (cho video).
 
 ```bash
-pip install pillow numpy playwright opencv-python-headless qrcode scipy soundfile sherpa-onnx==1.13.8
+python3 -m pip install -r requirements-anh-video.txt
 ```
 
 ```bash

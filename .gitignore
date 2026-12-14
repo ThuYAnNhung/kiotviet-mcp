@@ -4,3 +4,12 @@ __pycache__/
 # Máy nhập phiếu: hồ sơ Chrome chứa phiên đăng nhập KiotViet, cấu hình riêng từng máy
 may-nhap-phieu/ho-so-chrome/
 may-nhap-phieu/cau_hinh.json
+
+# Mã bí mật: không bao giờ đưa lên GitHub
+.env
+.env.*
+
+# Môi trường Python, file rác của Mac, cài đặt Claude riêng từng máy
+.venv/
+.DS_Store
+.claude/settings.local.json
