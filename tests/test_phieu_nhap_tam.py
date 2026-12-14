@@ -163,3 +163,9 @@ def test_chong_trung_cung_hang_va_ghi_chu(kv):
                   "purchaseOrderDetails": [{"productCode": "SP000714", "quantity": 450}]}]
     kq = main.tao_phieu_nhap_tam("NCC000045", "SP000714 | 450 | 17.700", 7_965_000, ghi_chu="Bảng kê Hanvet 13/12")
     assert "PN004398" in kq and "cùng mã hàng và số lượng" in kq and "ghi chú trùng số bảng kê" in kq
+
+
+def test_hang_quan_ly_lo_dung_som(kv, monkeypatch):
+    monkeypatch.setitem(SP, "SP002448", {**SP["SP002448"], "isBatchExpireControl": True})
+    kq = main.tao_phieu_nhap_tam("NCC000045", HANG, 17_721_000, xac_nhan=True)
+    assert kq.startswith("⛔") and "SP002448" in kq and "lô" in kq and not kv["post"]

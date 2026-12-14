@@ -195,6 +195,7 @@ Xem nhật ký lỗi: Render → service → tab **Logs**.
 Tạo phiếu nhập hàng NCC ở trạng thái **Phiếu tạm** (như bấm "Lưu tạm"). Không hoàn thành, không sửa/xoá phiếu.
 
 - `danh_sach_hang`: mỗi dòng `mã hàng | số lượng | đơn giá nhập | chiết khấu 1 đơn vị` (cột chiết khấu không bắt buộc, ghi tiền như `2.000` hoặc `%` như `5%`); `chiet_khau_phieu`: chiết khấu tổng phiếu; `tong_tien`: tổng **phải trả** trên bảng kê NCC (sau mọi chiết khấu) để đối chiếu.
+- **Giới hạn đã thử thật 14/12/2026:** KiotViet Public API từ chối phiếu nhập (kể cả phiếu tạm) có hàng quản lý lô/hạn dùng ("không hỗ trợ Hàng hóa - lô, hạn sử dụng"). Công cụ dừng trước khi gửi và liệt kê món có lô; các món đó phải nhập tay trên KiotViet.
 - Chi nhánh luôn **"Tô Hiệu" = Kho 21** (anh An chốt 14/12/2026: mọi phiếu nhập vào Kho 21), không có tham số chọn chi nhánh.
 - Mặc định `xac_nhan=False` = chỉ xem trước. Dừng, không tạo khi: tổng lệch bảng kê; giá thực nhập (sau chiết khấu) lệch phiếu nhập gần nhất của NCC (trừ khi `chap_nhan_gia_moi=True`); **có phiếu tạm hoặc đã nhập (kể cả anh em nhập tay) của cùng NCC trong 7 ngày** cùng tổng tiền, hoặc cùng mã + số lượng, hoặc ghi chú chứa số bảng kê (trừ khi anh An xác nhận không trùng, `bo_qua_trung=True`).
 - Sau khi tạo, đọc lại phiếu từ KiotViet, báo mã phiếu, trạng thái, tổng tiền, từng dòng.

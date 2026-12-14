@@ -1589,7 +1589,8 @@ def _goi_ghi(kieu: str, duong_dan: str, body: dict) -> dict:
             if not token:
                 raise LoiKiotViet("KiotViet từ chối xác thực (kiểm tra KIOTVIET_RETAILER).")
             continue
-        if res.status_code in (420, 429) and lan_qua_tai < len(CHO_THU_LAI):
+        # 420 kèm lỗi kiểm tra dữ liệu (vd KvValidateInvoiceException: hàng lô/date) là KiotViet TỪ CHỐI, không thử lại.
+        if res.status_code in (420, 429) and lan_qua_tai < len(CHO_THU_LAI) and "Exception" not in res.text:
             time.sleep(CHO_THU_LAI[lan_qua_tai])
             lan_qua_tai += 1
             continue
@@ -1791,11 +1792,21 @@ def tao_phieu_nhap_tam(nha_cung_cap: str, danh_sach_hang: str, tong_tien: float,
                 loi.append(f"không có mã hàng {d['ma']}")
                 continue
             d["ma"] = sp["code"]
+            d["co_lo"] = bool(sp.get("isBatchExpireControl"))
             d["ten"] = sp.get("fullName") or sp.get("name") or ""
             d["dvt"] = sp.get("unit") or ""
             d["thanh_tien"] = d["sl"] * d["gia_net"]
         if loi:
             return "⛔ Không tạo phiếu: " + "; ".join(loi) + "."
+
+        # 3b. Hàng quản lý lô/hạn dùng: KiotViet Public API TỪ CHỐI cả phiếu (thử thật 14/12/2026: "Hàng hóa SP002448
+        # không hỗ trợ Hàng hóa - lô, hạn sử dụng"), kể cả lưu tạm → dừng sớm, báo rõ món nào phải nhập tay.
+        co_lo = [d for d in dong_hang if d["co_lo"]]
+        if co_lo:
+            return ("⛔ Không tạo phiếu qua API: KiotViet Public API không nhận phiếu nhập (kể cả phiếu tạm) có hàng "
+                    "quản lý lô/hạn dùng. Món có lô: "
+                    + "; ".join(f"{d['ma']} {d['ten']}" for d in co_lo)
+                    + ". Các món này anh em nhập tay trên KiotViet (Kho 21). Món không quản lý lô thì tách ra gọi lại.")
 
         # 4. Đối chiếu tổng tiền với bảng kê (sau chiết khấu dòng và chiết khấu phiếu)
         tong_hang = sum(d["thanh_tien"] for d in dong_hang)
