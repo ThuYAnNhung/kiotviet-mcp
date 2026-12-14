@@ -8,6 +8,8 @@
       "Bash(pip3 install *)",
       "Bash(uvicorn main:app*)",
       "Bash(ffmpeg *)",
+      "Bash(python3 -m pytest*)",
+      "Bash(pytest*)",
       "Bash(ffprobe *)",
       "Bash(curl -s https://kiotviet-mcp.onrender.com*)",
       "Bash(git status*)",

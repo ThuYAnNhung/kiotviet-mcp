@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 800" width="1000" height="800">
+<defs>
+<radialGradient id="nau" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#f6d3ad"/><stop offset=".55" stop-color="#d79a63"/><stop offset="1" stop-color="#9c6234"/></radialGradient>
+<radialGradient id="trang" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#f3ece1"/><stop offset="1" stop-color="#c9bba6"/></radialGradient>
+<radialGradient id="bong" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#000" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+<radialGradient id="sang" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+<path id="e" d="M0,-150 C80,-150 125,-25 125,45 C125,125 70,170 0,170 C-70,170 -125,125 -125,45 C-125,-25 -80,-150 0,-150Z"/>
+</defs>
+<ellipse cx="500" cy="700" rx="420" ry="60" fill="url(#bong)"/>
+<g transform="translate(330,470) rotate(-14)"><use href="#e" fill="url(#nau)"/><ellipse cx="-45" cy="-70" rx="30" ry="48" fill="url(#sang)"/></g>
+<g transform="translate(680,480) rotate(12)"><use href="#e" fill="url(#trang)"/><ellipse cx="-45" cy="-70" rx="30" ry="48" fill="url(#sang)"/></g>
+<g transform="translate(505,545) scale(1.08)"><use href="#e" fill="url(#nau)"/><ellipse cx="-45" cy="-70" rx="32" ry="50" fill="url(#sang)"/></g>
+</svg>

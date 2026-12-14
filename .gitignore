@@ -1,18 +1,15 @@
-# Python
 __pycache__/
-*.pyc
-.venv/
-venv/
+.pytest_cache/
 
-# Mã bí mật — không bao giờ đưa lên GitHub
+# Máy nhập phiếu: hồ sơ Chrome chứa phiên đăng nhập KiotViet, cấu hình riêng từng máy
+may-nhap-phieu/ho-so-chrome/
+may-nhap-phieu/cau_hinh.json
+
+# Mã bí mật: không bao giờ đưa lên GitHub
 .env
 .env.*
 
-# Thư mục làm việc ảnh/video (nên để ngoài repo: ~/AnNhung_xuat)
-lam/
-
-# Mac
+# Môi trường Python, file rác của Mac, cài đặt Claude riêng từng máy
+.venv/
 .DS_Store
-
-# Cài đặt Claude riêng từng máy
 .claude/settings.local.json

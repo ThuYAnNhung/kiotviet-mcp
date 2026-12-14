@@ -1,25 +1,51 @@
-# CLAUDE.md — repo kiotviet-mcp (NPP Thuốc Thú Y An Nhung)
+# Quy tắc An Nhung cho mọi phiên làm việc với repo này
 
-## Cách làm việc với anh An
-- Trả lời tiếng Việt, xưng "em", gọi "anh". Anh không phải dân lập trình: giải thích bằng lời thường, ít thuật ngữ.
-- Việc lớn: đọc kỹ yêu cầu, hỏi lại điểm chưa rõ (đánh số câu hỏi) trước khi làm.
-- Hướng dẫn thao tác: từng bước đánh số, mỗi lệnh một khung riêng để bấm chép.
-- Làm xong báo kết quả thật: đã chạy thử chưa, chạy được hay lỗi, file nằm ở đâu.
+Claude đọc file này mỗi khi mở repo `kiotviet-mcp`. Áp dụng cho code, trả lời và tư vấn liên quan KiotViet.
 
-## Repo có 2 phần độc lập
-1. **MCP Server KiotViet** — `main.py`, `requirements.txt`, `render.yaml`.
-   - Chạy trên Render: https://kiotviet-mcp.onrender.com (cổng MCP: `/mcp`, kiểu SSE). Gộp PR vào `main` là Render tự cập nhật.
-   - 3 mã `KIOTVIET_RETAILER`, `KIOTVIET_CLIENT_ID`, `KIOTVIET_CLIENT_SECRET` khai báo ở Render → Environment. Không bao giờ ghi vào code, commit hay tin nhắn.
-   - Server **chỉ đọc** KiotViet (GET). Không thêm công cụ ghi/sửa/xoá dữ liệu nếu anh chưa đồng ý rõ ràng.
-   - Cổng `/mcp` khoá bằng `MCP_API_KEY` (đặt trên Render): trợ lý dùng `.../mcp?key=<mã>`, `/k/<mã>/mcp` hoặc header `Authorization: Bearer`. Không bỏ lớp `GacCongMCP`.
-   - Giữ `message_path="/messages/"` (có `/` cuối) và danh sách `ALLOWED_HOSTS` có địa chỉ Render, thiếu là trợ lý AI không kết nối được.
-   - Sửa xong: chạy `MCP_API_KEY=thu uvicorn main:app --port 8000`, kiểm tra `/` và `curl -N -H "Accept: text/event-stream" "http://localhost:8000/mcp?key=thu"` ra `event: endpoint` (không có `?key=` phải ra 403).
-2. **Ảnh & video sản phẩm** — `infographic/`, `brand/`, thư viện ở `requirements-anh-video.txt`, cần ffmpeg.
-   - Quy trình đầy đủ: `README.md` phần 2 và `infographic/README.md`.
-   - File làm việc và file xuất để ở `~/AnNhung_xuat/<ten-san-pham>/`, **không** để trong repo.
-   - Ảnh mạng xã hội và video chỉ có logo An Nhung: không SĐT, địa chỉ, website, QR.
+## Kho trên KiotViet (anh An xác nhận 07/12/2026)
 
-## Git
-- Làm trên nhánh `claude/<tên việc>`, commit message tiếng Việt có dấu, nói rõ đổi gì.
-- Không force-push, không sửa thẳng `main`. Mở PR để anh xem rồi gộp.
-- Đổi cách chạy hay thêm tính năng thì cập nhật `README.md` cùng lúc.
+- Chỉ có **1 chi nhánh: "Tô Hiệu"** = **kho tổng** = Kho 21 + Kho 31. Không có kho thứ 3.
+- **Kho 21** = kho "Kho 21 Tô Hiệu" (hàng có sẵn tại cửa hàng Tô Hiệu).
+- **Kho 31** = kho "Kho kế hoạch (gửi công ty)".
+- Gọi tắt luôn là **Kho 21** và **Kho 31**; "Tô Hiệu" = tổng hai kho.
+- **Cách Public API trả số liệu** (đã đối chiếu với app KiotViet, mã SP217784: app báo tổng 433 = Kho 21 133 + Kho 31 300):
+  - `inventories` có 3 dòng: `branchName` "Tô Hiệu" = **số của Kho 21** (133), "Kho kế hoạch (gửi công ty)" = **Kho 31** (300), "Kho 21 Tô Hiệu" = luôn 0.
+  - Quy đổi: Kho 21 = dòng "Tô Hiệu" + dòng "Kho 21 Tô Hiệu"; Kho 31 = dòng "Kho kế hoạch (gửi công ty)"; Tồn tổng = cộng tất cả.
+
+## Lô hàng ở Kho 31
+
+- Lô có **số lô thật** → hàng **có thật ở Kho 31**.
+- Lô có tên chứa **"gửi"**, **"công ty nợ"**, **"đăng ký gửi công ty"** → hàng **còn nằm ở công ty**, chưa về Kho 31.
+- Khi báo tồn để **bán hàng**: **không cộng** các lô gửi công ty vào tồn bán được; ghi **một dòng riêng** "Gửi công ty: …" để anh biết còn lấy được.
+- Public API: thêm `includeBatchExpires=true` → mảng `productBatchExpires` (batchName, expireDate, onHand, branchId).
+
+## Cách báo tồn kho
+
+- Hỏi để **bán hàng, báo giá, tư vấn khách** → báo **tồn tổng** (đã trừ lô gửi công ty).
+- Hỏi về **kho, chuyển kho, đặt hàng nhà cung cấp (NCC), đặt hàng của khách / lên đơn, nhập hàng** → **tách Kho 21 / Kho 31**, kèm số khách đặt và lô gửi công ty.
+
+## Ưu tiên khi tư vấn / gợi ý hàng
+
+1. Hàng **tồn nhiều nhất** lên đầu.
+2. Hàng **cận date**, ghi rõ hạn dùng (anh An chốt 07/12/2026, áp dụng cho mọi skill):
+   - Lô còn hạn **dưới 6 tháng** → báo **để biết**.
+   - Lô còn hạn **dưới 90 ngày** (hoặc đã hết hạn) → **đẩy deal** 🔥.
+3. Hàng **vừa phân khúc giá của khách**: xác định theo **lịch sử mua** (hóa đơn cũ của khách trên KiotViet). Món khách **đã mua từ 2 hóa đơn trở lên** luôn tính là vừa phân khúc (anh An chốt 07/12/2026).
+
+## Bảo mật và an toàn dữ liệu
+
+- MCP Server chỉ **đọc** KiotViet (GET). **Ngoại lệ** (anh An duyệt 14/12/2026), chỉ cho phiếu nhập hàng NCC:
+  - `tao_phieu_nhap_tam`: tạo phiếu nhập ở trạng thái **Phiếu tạm** (POST /purchaseorders, `isDraft`).
+  - `hoan_thanh_phieu_nhap`: điền lô/hạn dùng và **hoàn thành** một phiếu tạm (PUT /purchaseorders/{id}).
+  - Không xoá phiếu, không sửa phiếu đã hoàn thành, không sửa số lượng/đơn giá.
+  - **Cả 2 công cụ này đang TẮT** (anh An duyệt 14/12/2026): server không đăng ký chúng trừ khi đặt `MCP_CONG_CU_GHI=1` trên Render. Trợ lý không thấy công cụ thì không tự bật, báo anh.
+
+## Quy trình nhập hàng NCC (anh An chốt 14/12/2026)
+
+1. Anh gửi bảng kê/đơn nhập → kiểm số học, gọi `tao_phieu_nhap_tam` với `xac_nhan=False` (xem trước, so giá phiếu nhập gần nhất của NCC). **Lệch giá → dừng, báo anh giá cũ/giá mới**, không làm phiếu. Khớp → `xac_nhan=True` (Lưu tạm). **Mọi phiếu nhập vào Kho 21** (chi nhánh "Tô Hiệu", anh An chốt 14/12/2026; công cụ không cho chọn chi nhánh khác). Bảng kê có chiết khấu thì ghi cột chiết khấu (tiền/đv hoặc %) và `chiet_khau_phieu`; `tong_tien` = tổng phải trả sau chiết khấu. Công cụ chặn trùng với phiếu tạm và phiếu đã nhập (kể cả nhập tay) của NCC trong 7 ngày; ghi số bảng kê vào `ghi_chu`.
+2. Anh gửi **ảnh lô/hạn dùng** trên bao bì → trợ lý tự đọc ảnh, lập bảng `mã hàng | số lô | hạn dùng`, đưa anh xác nhận. Chữ mờ/không chắc → hỏi anh, không đoán.
+3. Anh nói **DUYỆT** phiếu nào → gọi `hoan_thanh_phieu_nhap` (xem trước rồi `xac_nhan=True`) để hoàn thành cho bán được. Món chưa có lô từ ảnh: lấy **lô của phiếu nhập gần nhất** (`cach_chon_lo="gan_nhat"`, mặc định) hoặc **lô hạn dùng lâu nhất** (`"han_lau_nhat"`); không có thì hỏi anh.
+4. Công cụ ghi lô vào phiếu tạm trước, đọc lại; KiotViet không giữ lô thì dừng (phiếu vẫn tạm), báo anh em nhập lô tay theo bảng. Xong báo mã phiếu, trạng thái, tổng tiền, lô từng dòng.
+5. **Hàng quản lý lô/hạn dùng** (API KiotViet từ chối, thử thật 14/12/2026): làm file Excel đúng mẫu `MauFileNhapHang` (cột Lô 1, Hạn sử dụng 1, Số lượng 1…) + file `.json` cùng tên (`ma_ncc`, `tong_tien`, `ghi_chu`), bỏ vào Google Drive `KiotViet-NhapPhieu/cho-nhap/`. Chương trình `may-nhap-phieu/` trên máy tin cậy của anh An tự nhập file trên web và **Lưu tạm** (không bao giờ Hoàn thành). Sau đó đọc lại phiếu tạm qua API để kiểm, báo anh bấm Hoàn thành.
+- Không ghi `KIOTVIET_CLIENT_ID`, `KIOTVIET_CLIENT_SECRET` vào code hay commit; chỉ đặt trên Render.
+- Server đang chạy: `https://kiotviet-mcp.onrender.com` (cổng MCP: `/mcp`, kiểu SSE).

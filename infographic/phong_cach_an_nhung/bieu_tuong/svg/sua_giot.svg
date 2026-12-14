@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 800" width="1000" height="800">
+<defs>
+<linearGradient id="m" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".7" stop-color="#f1f5fa"/><stop offset="1" stop-color="#cfdae7"/></linearGradient>
+<filter id="sh"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#2a4a6a" flood-opacity=".35"/></filter>
+</defs>
+<g filter="url(#sh)" fill="url(#m)">
+
+<path d="M140,620 C170,560 190,470 215,420 C230,395 250,400 250,430 C252,480 245,540 280,560 C300,520 310,430 340,380 C360,350 385,360 380,400 C372,460 360,520 400,545 C420,480 440,350 480,290 C500,262 530,270 525,310 C515,390 500,480 545,540 C575,470 600,390 630,350 C650,325 678,340 670,375 C655,440 630,510 660,550 C690,505 720,430 755,410 C780,397 800,415 790,445 C770,505 750,560 790,590 C815,590 830,585 845,600 L850,630Z"/>
+<ellipse cx="500" cy="640" rx="420" ry="90"/>
+<ellipse cx="420" cy="610" rx="200" ry="22" fill="#fff" opacity=".8"/>
+<circle cx="230" cy="350" r="22"/><circle cx="355" cy="300" r="18"/><circle cx="500" cy="200" r="28"/><circle cx="650" cy="285" r="20"/><circle cx="775" cy="350" r="16"/>
+<circle cx="580" cy="150" r="11"/><circle cx="410" cy="240" r="10"/>
+</g>
+</svg>
