@@ -43,6 +43,10 @@ CHU_MAC_DINH = {
     "o_ghi_chu": "Ghi chú",
     "nhan_can_tra": "Cần trả nhà cung cấp",
     "ten_chi_nhanh": "Tô Hiệu",
+    "hop_chon_kho": "Chọn kho hàng",
+    "ten_kho": "Kho 21 Tô Hiệu",
+    "nut_xac_nhan": "Xác nhận",
+    "nut_thuc_hien": "Thực hiện",
 }
 
 
@@ -186,6 +190,35 @@ def chup(page, thu_muc_anh: Path, ten: str) -> Path:
     return p
 
 
+def chon_kho(page, chu: dict, tm: dict, ten: str) -> bool:
+    """KiotViet hỏi "Chọn kho hàng" (Chi nhánh Tô Hiệu, Kho hàng: Chọn kho) trước khi tạo phiếu → chọn Kho 21.
+    Trả True nếu đã chọn, False nếu không có hộp này."""
+    hop = page.get_by_text(chu["hop_chon_kho"], exact=True)
+    if hop.count() == 0 or not hop.first.is_visible():
+        return False
+    o = page.locator("[role=dialog], .modal, .k-window").filter(has_text=chu["hop_chon_kho"]).last
+    if o.count() == 0:
+        o = page.locator("body")
+    chon = o.locator("select")
+    if chon.count():
+        chon.first.select_option(label=chu["ten_kho"])
+    else:
+        o.get_by_text("Chọn kho", exact=True).first.click()
+        page.wait_for_timeout(800)
+        muc = page.get_by_text(chu["ten_kho"], exact=True)
+        if muc.count() == 0:
+            chup(page, tm["anh-chup"], ten + "_khong-thay-kho")
+            raise LoiPhieu(f"Không thấy kho '{chu['ten_kho']}' trong danh sách kho. Dừng.")
+        muc.last.click()
+    page.wait_for_timeout(500)
+    o.get_by_role("button", name=chu["nut_xac_nhan"]).first.click()
+    page.wait_for_timeout(1500)
+    if hop.count() and hop.first.is_visible():
+        chup(page, tm["anh-chup"], ten + "_chua-chon-duoc-kho")
+        raise LoiPhieu("Chưa chọn được Kho 21 trong hộp Chọn kho hàng. Dừng.")
+    return True
+
+
 def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
     chu = ch["chu_tren_web"]
     page = ctx.new_page()
@@ -196,6 +229,8 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
         if dang_o_trang_dang_nhap(page):
             raise LoiPhieu("KiotViet đang đòi đăng nhập. Chạy: python nhap_phieu.py --dang-nhap")
 
+        page.wait_for_timeout(2000)
+        chon_kho(page, chu, tm, ten)
         van_ban = page.inner_text("body")
         if chu["ten_chi_nhanh"] not in van_ban:
             chup(page, tm["anh-chup"], ten + "_sai-chi-nhanh")
@@ -207,8 +242,19 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             chup(page, tm["anh-chup"], ten + "_khong-thay-o-file")
             raise LoiPhieu("Không thấy nút Chọn file dữ liệu (bảng hàng phải trống). Dừng.")
         o_file.first.set_input_files(str(viec["xlsx"]))
+        page.wait_for_timeout(1500)
+        chon_kho(page, chu, tm, ten)            # có máy hỏi kho sau khi chọn file
+        nut_th = page.get_by_role("button", name=re.compile(chu["nut_thuc_hien"], re.I))
+        if nut_th.count() == 0:
+            nut_th = page.get_by_text(chu["nut_thuc_hien"], exact=True)
+        if nut_th.count():
+            nut_th.first.click()
         page.wait_for_load_state("networkidle", timeout=60000)
-        page.wait_for_timeout(3000)
+        page.wait_for_timeout(4000)
+        chon_kho(page, chu, tm, ten)
+        if chu["ten_kho"] not in page.inner_text("body"):
+            chup(page, tm["anh-chup"], ten + "_khong-phai-kho-21")
+            raise LoiPhieu(f"Trên phiếu không thấy kho '{chu['ten_kho']}'. Dừng, chưa lưu.")
         van_ban = page.inner_text("body")
         thieu = [d["ma"] for d in viec["dong"] if d["ma"] not in van_ban]
         if thieu:
@@ -281,6 +327,8 @@ def lam_tat_ca(ch: dict, chi_thu: bool) -> int:
                     chuyen(viec, tm["da-luu-tam"], f"{gio}\n{kq}\n")
             except LoiPhieu as e:
                 print(f"[{gio}] {xlsx.name}: LỖI {e}")
+                if chi_thu:
+                    input("CHẠY THỬ: Chrome để nguyên để anh xem chỗ dừng. Bấm Enter để đóng...")
                 if not chi_thu:
                     chuyen({"xlsx": xlsx, "json": xlsx.with_suffix(".json")}, tm["loi"], f"{gio}\nLỖI: {e}\n")
             if chi_thu:
