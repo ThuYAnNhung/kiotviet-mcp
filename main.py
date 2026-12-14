@@ -1176,6 +1176,69 @@ def xuat_tra_hang(tu_ngay: str = "01/01/2026", den_ngay: str = "") -> str:
         return f"Lỗi xử lý: {e}"
 
 
+# Mã chi nhánh KiotViet của 2 kho (khớp dự án Apps Script "An Nhung - Kiem kho 21")
+MA_CHI_NHANH_KHO = {1000011061: "Kho 21", 1000011867: "Kho 31"}
+
+
+def _kho_cua(branch_id, ten: str = "") -> str:
+    try:
+        return MA_CHI_NHANH_KHO[int(branch_id)]
+    except (KeyError, TypeError, ValueError):
+        return ten_kho(ten) if ten else f"chi nhánh {branch_id}"
+
+
+@cong_cu
+def xuat_chuyen_hang(tu_ngay: str = "", den_ngay: str = "") -> str:
+    """XUẤT DỮ LIỆU THÔ phiếu CHUYỂN HÀNG giữa Kho 21 và Kho 31, CẢ HAI CHIỀU (31 → 21 và 21 → 31).
+
+    Dùng để học cách anh An chuyển kho (bao nhiêu, khi nào). tu_ngay / den_ngay: dd/mm/yyyy
+    (để trống tu_ngay = 180 ngày trước, den_ngay = hôm nay). Ngày tính theo ngày chuyển đi.
+    Trả JSON {"tu","den","so_phieu","cot":[...],"dong":[[mã phiếu, ngày chuyển yyyy-mm-dd,
+    ngày nhận, trạng thái, từ kho, đến kho, mã hàng, tên hàng, SL chuyển, SL nhận]]}.
+    Bỏ phiếu đã huỷ. Chỉ đọc, không sửa gì trên KiotViet.
+    """
+    try:
+        den = doc_ngay_nhap(den_ngay, date.today())
+        tu = doc_ngay_nhap(tu_ngay, den - timedelta(days=180))
+        if tu > den:
+            return "Lỗi: tu_ngay sau den_ngay."
+        dong, so_phieu = [], 0
+        for trang in range(TRANG_XUAT_TOI_DA):
+            data = (goi_api("/transfers", {"pageSize": 100, "currentItem": trang * 100}) or {}).get("data") or []
+            cu_hon = 0
+            for p in data:
+                d = doc_ngay(p.get("dispatchedDate") or p.get("transferredDate") or p.get("createdDate"))
+                if d is None:
+                    continue
+                if d < tu:
+                    cu_hon += 1
+                    continue
+                if d > den or str(p.get("status")) == "4":  # 4 = đã huỷ
+                    continue
+                so_phieu += 1
+                tu_kho = _kho_cua(p.get("fromBranchId"), p.get("fromBranchName") or "")
+                den_kho = _kho_cua(p.get("toBranchId"), p.get("toBranchName") or "")
+                nhan = doc_ngay(p.get("receivedDate"))
+                for c in p.get("transferDetails") or []:
+                    dong.append([p.get("code") or "", d.isoformat(), nhan.isoformat() if nhan else "",
+                                 p.get("status"), tu_kho, den_kho, c.get("productCode") or "",
+                                 c.get("productName") or "", float(c.get("sendQuantity") or 0),
+                                 float(c.get("receiveQuantity") or c.get("receivedQuantity") or 0)])
+            # Danh sách trả mới nhất trước: cả trang đều cũ hơn tu_ngay thì dừng
+            if len(data) < 100 or (data and cu_hon == len(data)):
+                break
+        return _json.dumps({"tu": tu.isoformat(), "den": den.isoformat(), "so_phieu": so_phieu,
+                            "cot": ["ma", "ngay_chuyen", "ngay_nhan", "trang_thai", "tu_kho", "den_kho",
+                                    "ma_hang", "ten_hang", "sl_chuyen", "sl_nhan"], "dong": dong},
+                           ensure_ascii=False, separators=(",", ":"))
+    except ValueError as e:
+        return f"Lỗi: {e}"
+    except LoiKiotViet as e:
+        return f"Lỗi: {e}"
+    except Exception as e:
+        return f"Lỗi xử lý: {e}"
+
+
 def _nhom_thu_chi(p: dict) -> tuple[str, str]:
     """Tìm (tên, mã) loại thu chi của 1 phiếu sổ quỹ, chịu được các cách KiotViet đặt tên trường."""
     ten, ma = "", ""
