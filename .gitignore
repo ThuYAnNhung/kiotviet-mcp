@@ -1,2 +1,6 @@
 __pycache__/
 .pytest_cache/
+
+# Máy nhập phiếu: hồ sơ Chrome chứa phiên đăng nhập KiotViet, cấu hình riêng từng máy
+may-nhap-phieu/ho-so-chrome/
+may-nhap-phieu/cau_hinh.json
