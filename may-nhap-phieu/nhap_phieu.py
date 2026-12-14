@@ -179,14 +179,28 @@ def mo_chrome(ch: dict):
     return pw, ctx
 
 
+def cho_yen(page, giay: int = 15) -> None:
+    """Chờ trang tải xong; web KiotViet có kết nối chạy liên tục nên không bắt buộc 'yên' hẳn."""
+    try:
+        page.wait_for_load_state("networkidle", timeout=giay * 1000)
+    except Exception:
+        pass
+    page.wait_for_timeout(1500)
+
+
 def dang_o_trang_dang_nhap(page) -> bool:
     url = page.url.lower()
     return any(k in url for k in ("dang-nhap", "login", "signin", "id.kiotviet"))
 
 
 def chup(page, thu_muc_anh: Path, ten: str) -> Path:
+    """Chụp ảnh + lưu HTML trang (để Kế toán xem cấu trúc nút/ô khi KiotViet khác dự kiến)."""
     p = thu_muc_anh / f"{datetime.now():%Y%m%d-%H%M%S}_{ten}.png"
-    page.screenshot(path=str(p), full_page=True)
+    try:
+        page.screenshot(path=str(p), full_page=True)
+        p.with_suffix(".html.txt").write_text(page.content(), encoding="utf-8")
+    except Exception as e:  # chụp lỗi thì thôi, không che lỗi chính
+        print(f"Không chụp được màn hình: {e}")
     return p
 
 
@@ -196,22 +210,33 @@ def chon_kho(page, chu: dict, tm: dict, ten: str) -> bool:
     hop = page.get_by_text(chu["hop_chon_kho"], exact=True)
     if hop.count() == 0 or not hop.first.is_visible():
         return False
-    o = page.locator("[role=dialog], .modal, .k-window").filter(has_text=chu["hop_chon_kho"]).last
-    if o.count() == 0:
-        o = page.locator("body")
-    chon = o.locator("select")
-    if chon.count():
-        chon.first.select_option(label=chu["ten_kho"])
-    else:
-        o.get_by_text("Chọn kho", exact=True).first.click()
-        page.wait_for_timeout(800)
-        muc = page.get_by_text(chu["ten_kho"], exact=True)
-        if muc.count() == 0:
-            chup(page, tm["anh-chup"], ten + "_khong-thay-kho")
-            raise LoiPhieu(f"Không thấy kho '{chu['ten_kho']}' trong danh sách kho. Dừng.")
-        muc.last.click()
+    # Khung hộp thoại = phần tử nhỏ nhất chứa cả tiêu đề và nút Xác nhận
+    o = page.locator("div").filter(has_text=chu["hop_chon_kho"]).filter(
+        has=page.get_by_role("button", name=chu["nut_xac_nhan"])).last
+    ok = False
+    try:
+        chon = o.locator("select")
+        if chon.count():
+            chon.first.select_option(label=chu["ten_kho"], timeout=5000)
+            ok = True
+        else:
+            o.get_by_text(re.compile(r"^\s*Chọn kho\s*$")).last.click(timeout=5000)
+            page.wait_for_timeout(800)
+            muc = page.get_by_text(chu["ten_kho"], exact=True)
+            if muc.count() == 0:
+                page.keyboard.type(chu["ten_kho"], delay=50)   # ô chọn có ô gõ tìm
+                page.wait_for_timeout(800)
+                muc = page.get_by_text(chu["ten_kho"], exact=True)
+            if muc.count():
+                muc.last.click(timeout=5000)
+                ok = True
+    except Exception as e:
+        print(f"Chọn kho chưa được: {e}")
+    if not ok:
+        chup(page, tm["anh-chup"], ten + "_khong-chon-duoc-kho")
+        raise LoiPhieu(f"Không chọn được '{chu['ten_kho']}' trong hộp Chọn kho hàng. Dừng (đã lưu ảnh + HTML).")
     page.wait_for_timeout(500)
-    o.get_by_role("button", name=chu["nut_xac_nhan"]).first.click()
+    o.get_by_role("button", name=chu["nut_xac_nhan"]).first.click(timeout=5000)
     page.wait_for_timeout(1500)
     if hop.count() and hop.first.is_visible():
         chup(page, tm["anh-chup"], ten + "_chua-chon-duoc-kho")
@@ -225,7 +250,7 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
     ten = viec["xlsx"].stem
     try:
         page.goto(ch["dia_chi_nhap_hang"], wait_until="domcontentloaded")
-        page.wait_for_load_state("networkidle", timeout=30000)
+        cho_yen(page)
         if dang_o_trang_dang_nhap(page):
             raise LoiPhieu("KiotViet đang đòi đăng nhập. Chạy: python nhap_phieu.py --dang-nhap")
 
@@ -249,7 +274,7 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             nut_th = page.get_by_text(chu["nut_thuc_hien"], exact=True)
         if nut_th.count():
             nut_th.first.click()
-        page.wait_for_load_state("networkidle", timeout=60000)
+        cho_yen(page)
         page.wait_for_timeout(4000)
         chon_kho(page, chu, tm, ten)
         if chu["ten_kho"] not in page.inner_text("body"):
@@ -295,11 +320,16 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
         if nut.count() == 0:
             nut = page.get_by_text(chu["nut_luu_tam"], exact=True)
         nut.first.click()
-        page.wait_for_load_state("networkidle", timeout=60000)
+        cho_yen(page)
         page.wait_for_timeout(3000)
         anh = chup(page, tm["anh-chup"], ten + "_da-luu-tam")
         ma = re.search(r"PN\d{5,}", page.inner_text("body"))
         return f"ĐÃ LƯU TẠM {ma.group(0) if ma else '(chưa đọc được mã phiếu, xem ảnh)'} | tổng {viec['tong']:,.0f} | ảnh {anh.name}"
+    except LoiPhieu:
+        raise
+    except Exception as e:
+        anh = chup(page, tm["anh-chup"], ten + "_loi-trinh-duyet")
+        raise LoiPhieu(f"Lỗi trình duyệt: {str(e).splitlines()[0][:200]}. Dừng, chưa lưu. Ảnh: {anh.name}")
     finally:
         if not chi_thu:
             page.close()
