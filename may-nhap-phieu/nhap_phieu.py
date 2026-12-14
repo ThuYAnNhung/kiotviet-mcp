@@ -204,66 +204,41 @@ def chup(page, thu_muc_anh: Path, ten: str) -> Path:
     return p
 
 
-def _thay_kho(page, ten_kho: str) -> bool:
-    return page.locator(f':text-is("{ten_kho}"):visible').count() > 0
+def nhin_thay(page, chu_hien: str, trong: str = ""):
+    """Phần tử đang hiện có đúng chữ (KiotViet dùng thẻ <a> làm nút, không phải <button>)."""
+    return page.locator(f'{trong} :text-is("{chu_hien}"):visible'.strip())
+
+
+JS_CHON_KHO = """(kho) => {
+  const w = document.querySelector('.k-window-select-warehouse');
+  if (!w) return 'khong-co-hop';
+  const s = w.querySelector('select');
+  if (!s) return 'khong-co-o-chon';
+  const o = [...s.options].find(x => x.text.trim() === kho);
+  if (!o) return 'khong-co-lua-chon: ' + [...s.options].map(x => x.text.trim()).join(', ');
+  const dd = window.jQuery && window.jQuery(s).data('kendoDropDownList');
+  if (dd) { dd.value(o.value); dd.trigger('change'); }
+  else { s.value = o.value; s.dispatchEvent(new Event('change', {bubbles: true})); }
+  return 'ok';
+}"""
 
 
 def chon_kho(page, chu: dict, tm: dict, ten: str) -> bool:
-    """KiotViet hỏi "Chọn kho hàng" (Chi nhánh Tô Hiệu, Kho hàng: Chọn kho) trước khi tạo phiếu → chọn Kho 21.
-    Ô chọn của KiotViet là <select> ẨN + ô hiển thị riêng (thử thật 14/12/2026), nên thử lần lượt:
-    (1) đặt giá trị cho <select> ẩn có lựa chọn Kho 21 (force); (2) bấm ô hiển thị "Chọn kho" rồi bấm "Kho 21 Tô Hiệu";
-    (3) bấm ô rồi gõ tên kho + Enter. Trả True nếu đã chọn, False nếu không có hộp này."""
-    hop = page.locator(f':text-is("{chu["hop_chon_kho"]}"):visible')
+    """KiotViet hỏi "Chọn kho hàng" (khung .k-window-select-warehouse, ô chọn Kendo trên <select> ẩn, nút <a>Xác nhận</a>;
+    xem HTML thật 14/12/2026) → chọn Kho 21 rồi Xác nhận. Trả True nếu đã chọn, False nếu không có hộp này."""
+    hop = page.locator(".k-window-select-warehouse:visible")
     if hop.count() == 0:
         return False
     kho = chu["ten_kho"]
-    loi = []
-
-    def cach_select():
-        for i in range(page.locator("select").count()):
-            sel = page.locator("select").nth(i)
-            nhan = sel.evaluate("e => Array.from(e.options).map(o => o.text.trim())")
-            if kho in nhan:
-                sel.select_option(label=kho, force=True, timeout=5000)
-                page.wait_for_timeout(800)
-                if _thay_kho(page, kho):
-                    return True
-        return False
-
-    def cach_bam():
-        o = page.locator(':text-is("Chọn kho"):visible').last
-        o.click(timeout=5000)
-        page.wait_for_timeout(800)
-        muc = page.locator(f':text-is("{kho}"):visible')
-        if muc.count() == 0:
-            return False
-        muc.last.click(timeout=5000)
-        page.wait_for_timeout(800)
-        return _thay_kho(page, kho)
-
-    def cach_go():
-        page.locator(':text-is("Chọn kho"):visible').last.click(timeout=5000)
-        page.keyboard.type(kho, delay=40)
-        page.keyboard.press("Enter")
-        page.wait_for_timeout(800)
-        return _thay_kho(page, kho)
-
-    ok = False
-    for cach in (cach_select, cach_bam, cach_go):
-        try:
-            if cach():
-                ok = True
-                break
-        except Exception as e:
-            loi.append(f"{cach.__name__}: {str(e).splitlines()[0][:150]}")
-    if not ok:
+    kq = page.evaluate(JS_CHON_KHO, kho)
+    page.wait_for_timeout(800)
+    if kq != "ok" or hop.locator(f':text-is("{kho}"):visible').count() == 0:
         chup(page, tm["anh-chup"], ten + "_khong-chon-duoc-kho")
-        raise LoiPhieu(f"Không chọn được '{kho}' trong hộp Chọn kho hàng ({'; '.join(loi) or 'không thấy lựa chọn'}). "
-                       "Dừng (đã lưu ảnh + HTML).")
-    page.locator(f'button:has-text("{chu["nut_xac_nhan"]}"):visible').last.click(timeout=5000)
+        raise LoiPhieu(f"Không chọn được '{kho}' trong hộp Chọn kho hàng ({kq}). Dừng (đã lưu ảnh + HTML).")
+    nhin_thay(page, chu["nut_xac_nhan"], ".k-window-select-warehouse").last.click(timeout=5000)
     page.wait_for_timeout(1500)
-    if page.locator(f':text-is("{chu["hop_chon_kho"]}"):visible').count():
-        chup(page, tm["anh-chup"], ten + "_chua-chon-duoc-kho")
+    if page.locator(".k-window-select-warehouse:visible").count():
+        chup(page, tm["anh-chup"], ten + "_chua-dong-hop-kho")
         raise LoiPhieu("Đã chọn kho nhưng hộp Chọn kho hàng chưa đóng. Dừng.")
     return True
 
@@ -286,18 +261,18 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             raise LoiPhieu(f"Không thấy chi nhánh '{chu['ten_chi_nhanh']}' (Kho 21) trên màn hình. Dừng.")
 
         # 1. Nhập file (ô chọn file ẩn sau nút "Chọn file dữ liệu", chỉ có khi bảng hàng còn trống)
-        o_file = page.locator("input[type=file]")
+        o_file = page.locator("input#files[type=file]")
+        if o_file.count() == 0:
+            o_file = page.locator("input[type=file][title*='file dữ liệu']")
         if o_file.count() == 0:
             chup(page, tm["anh-chup"], ten + "_khong-thay-o-file")
             raise LoiPhieu("Không thấy nút Chọn file dữ liệu (bảng hàng phải trống). Dừng.")
         o_file.first.set_input_files(str(viec["xlsx"]))
         page.wait_for_timeout(1500)
         chon_kho(page, chu, tm, ten)            # có máy hỏi kho sau khi chọn file
-        nut_th = page.get_by_role("button", name=re.compile(chu["nut_thuc_hien"], re.I))
-        if nut_th.count() == 0:
-            nut_th = page.get_by_text(chu["nut_thuc_hien"], exact=True)
+        nut_th = nhin_thay(page, chu["nut_thuc_hien"])
         if nut_th.count():
-            nut_th.first.click()
+            nut_th.last.click(timeout=10000)
         cho_yen(page)
         page.wait_for_timeout(4000)
         chon_kho(page, chu, tm, ten)
@@ -311,11 +286,14 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             raise LoiPhieu(f"Sau khi nhập file không thấy mã: {', '.join(thieu)}. Dừng, chưa lưu.")
 
         # 2. Nhà cung cấp
-        o_ncc = page.get_by_placeholder(re.compile(chu["o_tim_ncc"], re.I)).first
+        o_ncc = page.locator("#idSupplierSearchTerm")
+        if o_ncc.count() == 0:
+            o_ncc = page.get_by_placeholder(re.compile(chu["o_tim_ncc"], re.I))
+        o_ncc = o_ncc.first
         o_ncc.click()
         o_ncc.fill(viec["ma_ncc"])
         page.wait_for_timeout(2000)
-        goi_y = page.get_by_text(viec["ma_ncc"], exact=False)
+        goi_y = page.locator(f':text("{viec["ma_ncc"]}"):visible')
         if goi_y.count() == 0:
             chup(page, tm["anh-chup"], ten + "_khong-thay-ncc")
             raise LoiPhieu(f"Không tìm thấy NCC {viec['ma_ncc']}. Dừng, chưa lưu.")
@@ -340,10 +318,12 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             return "CHẠY THỬ, chưa lưu"
 
         # 5. Lưu tạm (KHÔNG BAO GIỜ bấm Hoàn thành)
-        nut = page.get_by_role("button", name=re.compile(chu["nut_luu_tam"], re.I))
+        nut = nhin_thay(page, chu["nut_luu_tam"])     # <a ng-click="saveData(false)">Lưu tạm</a>
         if nut.count() == 0:
-            nut = page.get_by_text(chu["nut_luu_tam"], exact=True)
-        nut.first.click()
+            raise LoiPhieu("Không thấy nút Lưu tạm. Dừng, chưa lưu.")
+        if chu["nut_hoan_thanh"] in (nut.last.inner_text() or ""):
+            raise LoiPhieu("Nút tìm được là Hoàn thành, không bấm. Dừng.")
+        nut.last.click(timeout=10000)
         cho_yen(page)
         page.wait_for_timeout(3000)
         anh = chup(page, tm["anh-chup"], ten + "_da-luu-tam")
