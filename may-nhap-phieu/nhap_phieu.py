@@ -295,15 +295,38 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
                 tra_loi.append(r)
         page.on("response", ghi_mang)
         page.on("console", lambda m: mang.append(f"console {m.type}: {m.text[:500]}") if m.type in ("error", "warning") else None)
-        # Bấm nút như người (hộp chọn file của trình duyệt), không được thì đặt thẳng vào ô file
-        try:
-            with page.expect_file_chooser(timeout=8000) as fc:
-                page.locator(".k-upload-button:visible").first.click(timeout=5000)
-            fc.value.set_files(str(viec["xlsx"]))
-            print("Đã chọn file qua nút Chọn file dữ liệu.")
-        except Exception as e:
-            print(f"Không mở được hộp chọn file ({str(e).splitlines()[0][:120]}), đặt thẳng vào ô file.")
-            o_file.first.set_input_files(str(viec["xlsx"]))
+        # Bấm nút như người (hộp chọn file của trình duyệt). Có lần KiotViet không nhận file mà không báo gì
+        # (14/12/2026 16:09) → chờ thấy mã hàng đầu tiên trên bảng, chưa thấy thì chọn lại, tối đa 3 lần.
+        ma_dau = viec["dong"][0]["ma"]
+        da_vao = False
+        for lan in range(1, 4):
+            try:
+                if lan == 2:
+                    raise RuntimeError("lần 2 đặt thẳng vào ô file")
+                with page.expect_file_chooser(timeout=8000) as fc:
+                    page.locator(".k-upload-button:visible").first.click(timeout=5000)
+                fc.value.set_files(str(viec["xlsx"]))
+                print(f"Lần {lan}: đã chọn file qua nút Chọn file dữ liệu.")
+            except Exception as e:
+                print(f"Lần {lan}: đặt thẳng file vào ô file ({str(e).splitlines()[0][:80]}).")
+                page.locator("input#files[type=file]").first.set_input_files(str(viec["xlsx"]))
+            for _ in range(15):
+                page.wait_for_timeout(1000)
+                chon_kho(page, chu, tm, ten)
+                nut_th = nhin_thay(page, chu["nut_thuc_hien"])
+                if nut_th.count():
+                    nut_th.last.click(timeout=10000)
+                if page.locator(':text("không đúng định dạng"):visible').count():
+                    break
+                if page.locator(f'.k-grid :text("{ma_dau}"), table :text("{ma_dau}")').count() or \
+                        ma_dau in page.inner_text("body"):
+                    da_vao = True
+                    break
+            if da_vao or page.locator(':text("không đúng định dạng"):visible').count():
+                break
+            if page.locator(".k-upload-button:visible").count() == 0:
+                break
+        print("Hàng đã vào bảng." if da_vao else "Chọn file 3 lần, hàng chưa vào bảng.")
         page.wait_for_timeout(6000)
         page.remove_listener("response", ghi_mang)
         for r in tra_loi:
