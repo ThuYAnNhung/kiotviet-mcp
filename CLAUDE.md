@@ -45,5 +45,6 @@ Claude đọc file này mỗi khi mở repo `kiotviet-mcp`. Áp dụng cho code,
 2. Anh gửi **ảnh lô/hạn dùng** trên bao bì → trợ lý tự đọc ảnh, lập bảng `mã hàng | số lô | hạn dùng`, đưa anh xác nhận. Chữ mờ/không chắc → hỏi anh, không đoán.
 3. Anh nói **DUYỆT** phiếu nào → gọi `hoan_thanh_phieu_nhap` (xem trước rồi `xac_nhan=True`) để hoàn thành cho bán được. Món chưa có lô từ ảnh: lấy **lô của phiếu nhập gần nhất** (`cach_chon_lo="gan_nhat"`, mặc định) hoặc **lô hạn dùng lâu nhất** (`"han_lau_nhat"`); không có thì hỏi anh.
 4. Công cụ ghi lô vào phiếu tạm trước, đọc lại; KiotViet không giữ lô thì dừng (phiếu vẫn tạm), báo anh em nhập lô tay theo bảng. Xong báo mã phiếu, trạng thái, tổng tiền, lô từng dòng.
+5. **Hàng quản lý lô/hạn dùng** (API KiotViet từ chối, thử thật 14/12/2026): làm file Excel đúng mẫu `MauFileNhapHang` (cột Lô 1, Hạn sử dụng 1, Số lượng 1…) + file `.json` cùng tên (`ma_ncc`, `tong_tien`, `ghi_chu`), bỏ vào Google Drive `KiotViet-NhapPhieu/cho-nhap/`. Chương trình `may-nhap-phieu/` trên máy tin cậy của anh An tự nhập file trên web và **Lưu tạm** (không bao giờ Hoàn thành). Sau đó đọc lại phiếu tạm qua API để kiểm, báo anh bấm Hoàn thành.
 - Không ghi `KIOTVIET_CLIENT_ID`, `KIOTVIET_CLIENT_SECRET` vào code hay commit; chỉ đặt trên Render.
 - Server đang chạy: `https://kiotviet-mcp.onrender.com` (cổng MCP: `/mcp`, kiểu SSE).
