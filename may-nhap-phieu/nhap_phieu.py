@@ -282,11 +282,39 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
         if o_file.count() == 0:
             chup(page, tm["anh-chup"], ten + "_khong-thay-o-file")
             raise LoiPhieu("Không thấy nút Chọn file dữ liệu (bảng hàng phải trống). Dừng.")
-        o_file.first.set_input_files(str(viec["xlsx"]))
-        page.wait_for_timeout(1500)
+        kich_thuoc = viec["xlsx"].stat().st_size
+        print(f"File: {viec['xlsx']} ({kich_thuoc} byte, đầu file {viec['xlsx'].read_bytes()[:2]!r})")
+        mang = []          # ghi lại các lần web gửi/nhận khi nhập file, để biết KiotViet chê file vì sao
+
+        def ghi_mang(r):
+            try:
+                rq = r.request
+                if rq.method == "POST" or any(k in r.url.lower() for k in ("import", "upload", "excel", "file")):
+                    if rq.resource_type in ("xhr", "fetch"):
+                        mang.append(f"{rq.method} {r.status} {r.url}\n{(r.text() or '')[:3000]}")
+            except Exception as e:
+                mang.append(f"(không đọc được {r.url}: {e})")
+        page.on("response", ghi_mang)
+        page.on("console", lambda m: mang.append(f"console {m.type}: {m.text[:500]}") if m.type in ("error", "warning") else None)
+        # Bấm nút như người (hộp chọn file của trình duyệt), không được thì đặt thẳng vào ô file
+        try:
+            with page.expect_file_chooser(timeout=8000) as fc:
+                page.locator(".k-upload-button:visible").first.click(timeout=5000)
+            fc.value.set_files(str(viec["xlsx"]))
+            print("Đã chọn file qua nút Chọn file dữ liệu.")
+        except Exception as e:
+            print(f"Không mở được hộp chọn file ({str(e).splitlines()[0][:120]}), đặt thẳng vào ô file.")
+            o_file.first.set_input_files(str(viec["xlsx"]))
+        page.wait_for_timeout(6000)
         loi_file = page.locator(':text("không đúng định dạng"):visible')
+        if loi_file.count() or mang:
+            anh = chup(page, tm["anh-chup"], ten + ("_file-sai-dinh-dang" if loi_file.count() else "_sau-chon-file"))
+            nk = anh.with_suffix(".mang.txt")
+            nk.write_text("\n\n".join(mang) or "(không có lần gửi/nhận nào)", encoding="utf-8")
+            print(f"Nhật ký web khi nhập file: {nk.name} ({len(mang)} mục)")
+            for m in mang[:8]:
+                print("  " + m.replace("\n", " | ")[:300])
         if loi_file.count():
-            chup(page, tm["anh-chup"], ten + "_file-sai-dinh-dang")
             raise LoiPhieu("KiotViet báo tệp tin không đúng định dạng. Dừng, chưa lưu.")
         chon_kho(page, chu, tm, ten)            # có máy hỏi kho sau khi chọn file
         nut_th = nhin_thay(page, chu["nut_thuc_hien"])
