@@ -286,14 +286,13 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
         print(f"File: {viec['xlsx']} ({kich_thuoc} byte, đầu file {viec['xlsx'].read_bytes()[:2]!r})")
         mang = []          # ghi lại các lần web gửi/nhận khi nhập file, để biết KiotViet chê file vì sao
 
+        tra_loi = []       # chỉ giữ lại, đọc nội dung sau (không gọi lệnh chờ trong lúc nhận sự kiện)
+
         def ghi_mang(r):
-            try:
-                rq = r.request
-                if rq.method == "POST" or any(k in r.url.lower() for k in ("import", "upload", "excel", "file")):
-                    if rq.resource_type in ("xhr", "fetch"):
-                        mang.append(f"{rq.method} {r.status} {r.url}\n{(r.text() or '')[:3000]}")
-            except Exception as e:
-                mang.append(f"(không đọc được {r.url}: {e})")
+            rq = r.request
+            if rq.resource_type in ("xhr", "fetch") and (
+                    rq.method == "POST" or any(k in r.url.lower() for k in ("import", "upload", "excel", "file"))):
+                tra_loi.append(r)
         page.on("response", ghi_mang)
         page.on("console", lambda m: mang.append(f"console {m.type}: {m.text[:500]}") if m.type in ("error", "warning") else None)
         # Bấm nút như người (hộp chọn file của trình duyệt), không được thì đặt thẳng vào ô file
@@ -306,6 +305,12 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             print(f"Không mở được hộp chọn file ({str(e).splitlines()[0][:120]}), đặt thẳng vào ô file.")
             o_file.first.set_input_files(str(viec["xlsx"]))
         page.wait_for_timeout(6000)
+        page.remove_listener("response", ghi_mang)
+        for r in tra_loi:
+            try:
+                mang.append(f"{r.request.method} {r.status} {r.url}\n{(r.text() or '')[:3000]}")
+            except Exception as e:
+                mang.append(f"{r.request.method} {r.status} {r.url} (không đọc được nội dung: {e})")
         loi_file = page.locator(':text("không đúng định dạng"):visible')
         if loi_file.count() or mang:
             anh = chup(page, tm["anh-chup"], ten + ("_file-sai-dinh-dang" if loi_file.count() else "_sau-chon-file"))
