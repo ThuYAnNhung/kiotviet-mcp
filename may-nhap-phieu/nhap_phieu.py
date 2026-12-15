@@ -526,6 +526,31 @@ def kiem_file(ch: dict) -> int:
         for luot, xlsx in [(l, x) for l in (1, 2) for x in ds]:
             ten = f"kiem_L{luot}_" + xlsx.stem
             page = ctx.new_page()
+            nhat_ky = []      # mọi lần web gửi/nhận khi nhập file + lỗi console, để biết KiotViet chê vì sao
+            t0 = time.time()
+
+            def ghi_rq(rq, nk=nhat_ky, t0=t0):
+                if rq.resource_type in ("xhr", "fetch") and rq.method != "GET":
+                    try:
+                        co = len(rq.post_data_buffer or b"")
+                    except Exception:
+                        co = -1
+                    nk.append(f"{time.time()-t0:6.1f}s GỬI {rq.method} {rq.url} ({co} byte)")
+
+            def ghi_rs(r, nk=nhat_ky, t0=t0):
+                rq = r.request
+                if rq.resource_type in ("xhr", "fetch") and (rq.method != "GET" or any(
+                        x in r.url.lower() for x in ("import", "upload", "excel", "file"))):
+                    try:
+                        than = (r.text() or "")[:1500]
+                    except Exception as e:
+                        than = f"(không đọc được: {e})"
+                    nk.append(f"{time.time()-t0:6.1f}s NHẬN {r.status} {rq.method} {r.url}\n    {than}")
+            page.on("request", ghi_rq)
+            page.on("response", ghi_rs)
+            page.on("console", lambda m, nk=nhat_ky, t0=t0: nk.append(
+                f"{time.time()-t0:6.1f}s console {m.type}: {m.text[:500]}") if m.type in ("error", "warning") else None)
+            page.on("pageerror", lambda e, nk=nhat_ky, t0=t0: nk.append(f"{time.time()-t0:6.1f}s LỖI JS: {str(e)[:500]}"))
             try:
                 ma = [d["ma"] for d in doc_file_excel(xlsx)]
                 ban_sao = ban_sao_cuc_bo(xlsx)
@@ -543,12 +568,14 @@ def kiem_file(ch: dict) -> int:
                     fc.value.set_files(str(ban_sao))
                 except Exception:
                     page.locator("input#files[type=file]").first.set_input_files(str(ban_sao))
+                nhat_ky.append(f"{time.time()-t0:6.1f}s đã chọn file {xlsx.name} ({ban_sao.stat().st_size} byte)")
                 kq = "KHÔNG PHẢN ỨNG (không báo lỗi, hàng không vào bảng)"
                 for _ in range(20):
                     page.wait_for_timeout(1000)
                     chon_kho(page, chu, tm, ten)
                     nut_th = nhin_thay(page, chu["nut_thuc_hien"])
                     if nut_th.count():
+                        nhat_ky.append(f"{time.time()-t0:6.1f}s bấm Thực hiện")
                         nut_th.last.click(timeout=10000)
                     if page.locator(':text("không đúng định dạng"):visible').count():
                         kq = "BỊ CHÊ: tệp tin không đúng định dạng"
@@ -560,7 +587,9 @@ def kiem_file(ch: dict) -> int:
                         break
                     if vao:
                         kq = f"NHẬN MỘT PHẦN: {len(vao)}/{len(ma)} mã ({', '.join(vao)})"
-                chup(page, tm["anh-chup"], ten)
+                anh = chup(page, tm["anh-chup"], ten)
+                page.wait_for_timeout(1500)
+                anh.with_suffix(".mang.txt").write_text(kq + "\n" + "\n".join(nhat_ky) + "\n", encoding="utf-8")
             except LoiPhieu as e:
                 kq = f"LỖI: {e}"
             except Exception as e:
