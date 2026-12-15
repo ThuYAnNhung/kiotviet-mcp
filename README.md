@@ -4,7 +4,7 @@ Repo này có 3 phần độc lập:
 
 | Phần | Thư mục / file | Dùng để làm gì |
 |---|---|---|
-| **1. MCP Server KiotViet** | `main.py`, `requirements.txt`, `tests/` | Cho trợ lý AI (Gemini Spark, Claude…) tra **tồn kho, giá bán**, **công nợ khách hàng**, **công nợ nhà cung cấp** và **hàng lãi mỏng** trên KiotViet (chỉ đọc) |
+| **1. MCP Server KiotViet** | `main.py`, `requirements.txt`, `tests/` | Cho trợ lý AI (Gemini, Claude…) tra **tồn kho, giá bán**, **công nợ khách hàng**, **công nợ nhà cung cấp** và **hàng lãi mỏng** trên KiotViet (chỉ đọc) |
 | **2. Ảnh & video sản phẩm** | `infographic/`, `brand/` | Dựng bộ ảnh infographic 9:16, ảnh vuông KiotViet, video 30 giây có giọng đọc cho từng sản phẩm thú y |
 | **3. Báo cáo đêm bằng code** | `apps-script/bao-cao-dem/` | Google Apps Script gửi email lời lỗ, tồn kho + cận date, giá vốn thực, khách giảm, đặt hàng NCC mỗi đêm. Cài đặt: xem [README riêng](apps-script/bao-cao-dem/README.md) |
 
@@ -149,7 +149,7 @@ Trong Inspector chọn Transport **Streamable HTTP** (hoặc **SSE**), URL `http
 
 ### 1.4. Đưa server lên mạng (Render.com)
 
-Trợ lý AI trên mạng (Gemini Spark, Claude.ai) cần một địa chỉ `https://` công khai. Repo đã có sẵn file `render.yaml` nên chỉ cần vài cú bấm:
+Trợ lý AI trên mạng (Gemini web, Claude.ai) cần một địa chỉ `https://` công khai. Repo đã có sẵn file `render.yaml` nên chỉ cần vài cú bấm:
 
 1. Đăng nhập [render.com](https://render.com) bằng tài khoản GitHub.
 2. Bấm **New** → **Blueprint** → chọn repo `ThuYAnNhung/kiotviet-mcp` (lần đầu Render sẽ xin quyền đọc repo, bấm đồng ý).
@@ -167,7 +167,7 @@ Mỗi lần push code mới lên nhánh `main`, Render tự cập nhật.
 
 Địa chỉ MCP: **`https://kiotviet-mcp.onrender.com/mcp`**, **không** cần đăng nhập (chọn *No sign-in* / *Không yêu cầu đăng nhập*).
 
-- **Gemini Spark**: thêm MCP server / connector mới, dán địa chỉ trên.
+- **Gemini web** (gemini.google.com): làm theo mục 1.5a bên dưới.
 - **Claude Desktop / claude.ai**: Settings → Connectors → Add custom connector → dán địa chỉ trên.
 - **Claude Code** (dòng lệnh):
 
@@ -178,6 +178,20 @@ Mỗi lần push code mới lên nhánh `main`, Render tự cập nhật.
   (Trợ lý đời cũ chỉ hỗ trợ SSE thì đổi `--transport http` thành `--transport sse`.)
 
 Thử bằng câu: *"Tra tồn kho sản phẩm Nano Bạc"*, *"Khách 0912xxxxxx còn nợ bao nhiêu?"*, *"Mình đang nợ những NCC nào?"* hoặc *"Mã kháng sinh nào đang lãi mỏng?"*.
+
+### 1.5a. Nối Gemini web (gemini.google.com)
+
+1. Mở **gemini.google.com/customize/connectors** (hoặc menu Cài đặt → Connector / Ứng dụng kết nối).
+2. Bấm **+ Tuỳ chỉnh** (Add custom).
+3. Đặt tên **KiotViet MCP**, dán địa chỉ MCP ở mục 1.5 → Lưu. Gemini để tiếng Việt vẫn thêm được.
+4. Mở chat mới, thử: *"Dùng KiotViet MCP tra tồn kho amox"*.
+
+Lưu ý:
+
+- **Lần đầu chờ server thức 30–60 giây** (gói Free của Render ngủ sau ~15 phút không dùng). Báo lỗi kết nối thì chờ chút rồi hỏi lại.
+- **Gemini không tự gọi công cụ** (chat thường hay bỏ qua connector): bấm nút **Nhiệm vụ** dưới ô nhập, rồi gõ **@** chọn **KiotViet MCP**, sau đó gõ câu hỏi. Ở trang Connector → KiotViet MCP có thể đặt các công cụ "Luôn cho phép" (tất cả đều chỉ đọc).
+- **Đã đặt hoặc đổi `MCP_API_KEY`** (mục Bảo mật) thì phải sửa địa chỉ trong Gemini thành `https://kiotviet-mcp.onrender.com/k/<MÃ>/mcp` — sửa ở **cả Gemini và Claude**, không thì trợ lý báo lỗi kết nối.
+- Gemini không đọc `CLAUDE.md` hay skill của Claude: quy tắc kho 21/31, tư vấn hàng… phải đưa vào **Gem** riêng.
 
 ### 1.6. Lỗi thường gặp
 
