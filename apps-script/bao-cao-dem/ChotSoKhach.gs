@@ -35,6 +35,14 @@ function caiDatLichChotSo() {
 
 function chotSoKhach() { chay_('Chốt sổ khách 22h', chotSoKhach_); }
 
+/* Tự cài lịch 22h10 nếu chưa có: chạy mỗi khi bất kỳ hàm nào của dự án chạy (báo cáo đêm, nhật ký 22h30...),
+ * để không cần ai bấm caiDatLichChotSo bằng tay. Lỗi thì bỏ qua, không làm hỏng báo cáo khác. */
+(function damBaoLichChotSo_() {
+  try {
+    if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'chotSoKhach')) caiDatLichChotSo();
+  } catch (e) { /* bỏ qua */ }
+})();
+
 /** Đọc tab có tiêu đề ở DÒNG 1 (khác tab_ của Ma.gs: tiêu đề dòng 2). */
 function tabDong1_(name) {
   const sh = ss_().getSheetByName(name);
@@ -169,15 +177,20 @@ function chotSoKhach_() {
   /* ---- 4. NhatKyViec ---- */
   const nk = tabDong1_(CSK.TAB_NK);
   const nkRow = new Array(nk.head.length).fill('');
-  const ghi = (n, v) => { const i = nk.idx[n]; if (i !== undefined) nkRow[i] = v; };
-  ghi('Ngày', Utilities.formatDate(homNay, AN.TZ, 'yyyy-MM-dd'));
-  ghi('Lĩnh vực', 'Chốt sổ khách');
-  ghi('Việc đã làm', homNayKhach.length + ' khách có hóa đơn hôm nay; KhachNgay thêm ' + dongMoi.length +
+  // tên cột có thể là bản cũ ("Còn dở / cần anh làm") hoặc bản chuẩn của NhatKy ("Còn dở/cần anh làm", "Nguồn"): so không dấu cách
+  const gon = x => String(x).replace(/\s+/g, '').toLowerCase();
+  const ghi = (n, v) => {
+    const k = Object.keys(nk.idx).find(h => gon(h) === gon(n)) || Object.keys(nk.idx).find(h => gon(n).indexOf(gon(h)) === 0);
+    if (k !== undefined) nkRow[nk.idx[k]] = v;
+  };
+  ghi('Ngày', homNay); // giá trị ngày thật, theo chuẩn tab NhatKyViec (NhatKy.gs)
+  ghi('Lĩnh vực', 'Bán hàng – Chăm khách');
+  ghi('Việc đã làm', 'Chốt sổ khách: ' + homNayKhach.length + ' khách có hóa đơn hôm nay; KhachNgay thêm ' + dongMoi.length +
     ' dòng; HoSoKhach cập nhật ' + soCapNhat + ', thêm ' + hsThem.length);
   ghi('Kết quả', cu ? 'Xong, nhưng dữ liệu KiotViet chưa mới' : 'Xong');
   ghi('Còn dở / cần anh làm', canAnh.length ? canAnh.length + ' việc, xem email' : '');
   ghi('Nguồn (chat/tác vụ)', 'Apps Script 22h');
-  ghi('Mô hình dùng', 'Code (không dùng AI)');
+  ghi('Mô hình dùng', 'Code');
   nk.sh.getRange(nk.rows.length + 2, 1, 1, nk.head.length).setValues([nkRow]);
 
   /* ---- 5. Email chỉ khi có việc cần anh ---- */

@@ -69,7 +69,7 @@ assert.strictEqual(hs[2][10], 'GHI CHÚ Y'); assert.strictEqual(hs[2][11], d(-3)
 assert.strictEqual(hs.length, 4); assert.strictEqual(hs[3][0], 'KH3'); assert.strictEqual(hs[3][2], '');
 // KhachNgay: KH3 đã có dòng Claude ghi -> không trùng; chỉ thêm KH1
 assert.strictEqual(kn.length, 3); assert.strictEqual(kn[1][3], 'Claude đã ghi: lên đơn DH1'); assert.strictEqual(kn[2][1], 'KH1');
-assert.strictEqual(nk.length, 2); assert.strictEqual(mails.length, 1); assert.ok(/Trại mới Z/.test(mails[0].body));
+assert.strictEqual(nk.length, 2); assert.strictEqual(nk[1][1], 'Bán hàng – Chăm khách'); assert.strictEqual(Object.prototype.toString.call(nk[1][0]), '[object Date]'); assert.strictEqual(nk[1][6], 'Code'); assert.strictEqual(mails.length, 1); assert.ok(/Trại mới Z/.test(mails[0].body));
 
 // Chạy lần 2: không thêm dòng KhachNgay/HoSoKhach, không email (khách KH3 đã có hồ sơ)
 ctx.chotSoKhach();
