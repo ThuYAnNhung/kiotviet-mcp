@@ -68,7 +68,7 @@ class LoiDinhDang(LoiPhieu):
     Chưa lưu gì → mở trang mới và thử lại."""
 
 
-SO_LAN_THU_FILE = 5
+SO_LAN_THU_FILE = 8
 
 
 # ---------------------------------------------------------------- phần không cần trình duyệt (có test)
