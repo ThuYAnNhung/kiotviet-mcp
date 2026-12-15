@@ -17,7 +17,7 @@ Kế toán (Claude, project "kế toán trưởng") bỏ vào Google Drive thư 
 | File | Nội dung |
 |---|---|
 | `Hanvet_13-12.xlsx` | Đúng mẫu "MauFileNhapHang" của KiotViet: Mã hàng, Đơn giá, Giảm giá, Số lượng, Lô 1, Hạn sử dụng 1, Số lượng 1… |
-| `Hanvet_13-12.json` | `{"ma_ncc": "NCC000045", "tong_tien": 10761000, "ghi_chu": "Bảng kê Hanvet 13/12/2026"}` (có thể thêm `chiet_khau_phieu`) |
+| `Hanvet_13-12.json` | `{"ma_ncc": "NCC000045", "tong_tien": 10761000, "so_hoa_don": "00012345", "lech_gia": [{"ten": "Hantox 50ml", "cu": 17700, "moi": 18200}]}` (có thể thêm `chiet_khau_phieu`, `ghi_chu`). `so_hoa_don` bắt buộc; 1 phiếu nhiều HĐ thì ghi danh sách. Máy tự ghép ghi chú phiếu: `HĐ 00012345 \| Lệch giá: Hantox 50ml 17,700 → 18,200`. Thưởng bia, CK cuối tháng không ghi vào phiếu. |
 
 Kết quả: file chuyển sang `da-luu-tam/` (kèm `*.ket-qua.txt` có mã phiếu) hoặc `loi/` (kèm lý do); ảnh màn hình ở `anh-chup/`.
 

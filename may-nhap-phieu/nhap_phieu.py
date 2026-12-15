@@ -8,7 +8,12 @@ Không bao giờ bấm "Hoàn thành". Anh An (hoặc anh em) kiểm phiếu t�
 
 Cách giao việc: Kế toán bỏ vào thư mục  <thu_muc_goc>/cho-nhap/  hai file cùng tên:
     Hanvet_13-12.xlsx   (đúng mẫu "MauFileNhapHang" của KiotViet, có cột Lô/Hạn sử dụng)
-    Hanvet_13-12.json   {"ma_ncc": "NCC000045", "tong_tien": 10761000, "ghi_chu": "Bảng kê Hanvet 13/12/2026"}
+    Hanvet_13-12.json   {"ma_ncc": "NCC000045", "tong_tien": 10761000, "so_hoa_don": "00012345",
+                         "lech_gia": [{"ten": "Hantox 50ml", "cu": 17700, "moi": 18200}], "ghi_chu": "..."}
+    so_hoa_don BẮT BUỘC (chuỗi, hoặc danh sách khi 1 phiếu gộp nhiều HĐ, vd Eco 5% + KCT).
+    Ghi chú phiếu do máy ghép, LUÔN mở đầu bằng số HĐ (luật anh An 14/12/2026):
+        "HĐ 00012345 | Lệch giá: Hantox 50ml 17,700 → 18,200 | ..."
+    Thưởng bia, chiết khấu cuối tháng KHÔNG ghi vào phiếu.
 Thư mục gốc nên là một thư mục Google Drive được "Google Drive cho máy tính" đồng bộ về máy.
 
 Chạy:
@@ -127,7 +132,32 @@ def doc_viec(xlsx: Path) -> dict:
     tong = sum(d["thanh_tien"] for d in dong) - so(tt.get("chiet_khau_phieu"))
     if abs(tong - so(tt["tong_tien"])) > 0.5:
         raise LoiPhieu(f"Tổng file Excel {tong:,.0f} khác tổng bảng kê {so(tt['tong_tien']):,.0f}.")
-    return {"xlsx": xlsx, "json": js, "dong": dong, "tong": tong, **tt}
+    return {"xlsx": xlsx, "json": js, "dong": dong, "tong": tong, **tt, "ghi_chu": ghep_ghi_chu(tt)}
+
+
+def _tien(x) -> str:
+    return f"{so(x):,.0f}"
+
+
+def ghep_ghi_chu(tt: dict) -> str:
+    """Ghi chú phiếu: 'HĐ <số> | Lệch giá: <tên> <cũ> → <mới>; ... | <ghi chú thêm>'. Thiếu số HĐ thì lỗi."""
+    shd = tt.get("so_hoa_don")
+    ds = [str(x).strip() for x in (shd if isinstance(shd, list) else [shd]) if x not in (None, "") and str(x).strip()]
+    if not ds:
+        raise LoiPhieu("File .json thiếu so_hoa_don: ghi chú phiếu phải mở đầu bằng số hóa đơn.")
+    phan = ["HĐ " + ", ".join(ds)]
+    lech = []
+    for m in tt.get("lech_gia") or []:
+        if isinstance(m, dict):
+            lech.append(f"{m['ten']} {_tien(m['cu'])} → {_tien(m['moi'])}")
+        elif str(m).strip():
+            lech.append(str(m).strip())
+    if lech:
+        phan.append("Lệch giá: " + "; ".join(lech))
+    them = str(tt.get("ghi_chu") or "").strip()
+    if them:
+        phan.append(them)
+    return " | ".join(phan)
 
 
 def dau_van_tay(xlsx: Path) -> str:
