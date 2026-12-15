@@ -643,11 +643,12 @@ function congNo_() {
 }
 
 /** Nhóm các quy cách của cùng một hàng (gói/hộp/thùng) và hệ số quy đổi về quy cách nhỏ nhất theo giá vốn. */
-/* ---------- Chuyển Kho 31 → 21: học từ 6 tháng phiếu chuyển của anh An (814 phiếu, 06–12/2026) ----------
+/* ---------- Chuyển Kho 31 → 21: học từ phiếu chuyển năm 2026 của anh An (1.915 phiếu, 01–12/2026) ----------
  * Lần chuyển thường đủ bán: hàng bán nhanh (≥ 10/ngày) ~5 ngày, khá (3–10) ~10 ngày, chậm (1–3) ~14 ngày,
  * rất chậm (< 1) ~30 ngày. Hàng có thùng/bao/xô thì chuyển NGUYÊN THÙNG (ít nhất 1); hàng lẻ chuyển số chẵn
  * (bội 5, trên 60 thì bội 10, trên 200 thì bội 50). Kho 31 còn lại dưới nửa lần chuyển thì chuyển hết.
- * Đối chiếu lịch sử: 69% đề xuất nằm trong khoảng 0,5–2 lần số anh thật sự chuyển (công thức cũ 37 ngày: 39%). */
+ * Đối chiếu cả năm 2026 (1.380 phiếu 31 → 21, 5.050 dòng): 66% đề xuất nằm trong khoảng 0,5–2 lần số anh thật sự chuyển
+ * (công thức cũ 37 ngày: 27%, và 69% lần đề xuất gấp hơn 2 lần). */
 function ngayChuyenMuc_(rate) { return rate >= 10 ? 5 : rate >= 3 ? 10 : rate >= 1 ? 14 : 30; }
 
 /** Cỡ thùng tính theo đơn vị của mã `ma` (vd mã gói 1kg, thùng 20 gói → 20; mã là thùng → 1; không có thùng → 0). */
@@ -670,8 +671,9 @@ function slChuyenKho_(rate, ton31, thung) {
 }
 
 /* ---------- Chuyển Kho 21 → 31: Kho 21 để quá nhiều thì chuyển bớt về Kho 31 cho rộng chỗ ----------
- * Học từ phiếu chuyển 21 → 31 của anh An (687 dòng 06–12/2026; ước tính lại tồn Kho 21 lúc chuyển được 48 dòng):
- * anh chuyển khi Kho 21 đủ bán khoảng 45–50 ngày trở lên, chuyển xong Kho 21 còn đủ bán khoảng 20 ngày.
+ * Học từ phiếu chuyển 21 → 31 năm 2026 của anh An (535 phiếu, 1.644 dòng; ước tính lại tồn Kho 21 lúc chuyển được 138 dòng):
+ * anh chuyển khi Kho 21 đủ bán từ khoảng 22 ngày (trung vị 33, 1/4 trên 62), chuyển xong Kho 21 còn đủ bán khoảng 17 ngày.
+ * Mức 45 ngày giữ danh sách ngắn, chỉ hàng để thừa rõ ràng; muốn đề xuất sát cách anh hơn thì hạ VE31_NGAY_THUA_.
  * Không đề xuất hàng có lô còn hạn dưới 6 tháng (để Kho 21 bán trước) và hàng 30 ngày không bán (xem mục Tồn lâu). */
 const VE31_NGAY_THUA_ = 45;
 function giuLaiKho21_(rate) { return rate * Math.max(20, ngayChuyenMuc_(rate) + 7); }
