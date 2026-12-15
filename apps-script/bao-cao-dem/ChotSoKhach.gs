@@ -164,7 +164,7 @@ function chotSoKhach_() {
   /* ---- 3. Việc cần anh ---- */
   const canAnh = [];
   if (cu) canAnh.push('⚠️ ' + cu);
-  khachMoi.forEach(t => canAnh.push('Khách mới vào hồ sơ, cần bổ sung Tên Zalo / Xưng hô: ' + t));
+  if (khachMoi.length) canAnh.push(khachMoi.length + ' khách mới vào HoSoKhach, anh bổ sung Tên Zalo / Xưng hô khi rảnh: ' + khachMoi.join('; '));
 
   /* ---- 4. NhatKyViec ---- */
   const nk = tabDong1_(CSK.TAB_NK);
