@@ -1,5 +1,6 @@
 /**
  * AN NHUNG – BÁO CÁO ĐÊM BẰNG CODE (Google Apps Script, chạy trong Sheet "Bộ não An Nhung")
+ * Bản 1.5 (15/12/2026): thêm mục "Đề xuất chuyển Kho 21 → 31" trong email Tồn kho (Kho 21 đủ bán trên 45 ngày → chuyển bớt, giữ ~20 ngày).
  * Bản 1.4 (14/12/2026): đặt NCC khi tồn dưới 14 ngày, đủ bán 7 ngày sau khi hàng về; số lượng chuyển Kho 31 → 21 học từ
  *   6 tháng phiếu chuyển của anh (nguyên thùng, đủ bán 5/10/14/30 ngày theo tốc độ bán, Kho 31 còn ít thì chuyển hết).
  * Bản 1.3.1 (07/12/2026): tiêu đề email tồn kho đếm lô dưới 90 ngày; gộp các quy cách (gói/hộp/thùng) của cùng hàng, cùng lô
@@ -457,7 +458,27 @@ function baoCaoTonKho_() {
     if (cg !== undefined) dc.rows.filter(r => /lệch lớn/i.test(r[cg])).forEach(r => giaVon.push(r[ct] + ': lệch ' + r[cl2] + '%'));
   }
 
-  const coViec = sapHet.length + daHet.length + chuyen.length + canDate.length + hetHan.length;
+  // Chuyển Kho 21 → 31: mỗi hàng tính 1 lần theo quy cách nhỏ nhất, gộp số bán mọi quy cách
+  const veKho31 = [];
+  if (kho) {
+    const conHan6 = {};
+    lh.rows.forEach(r => { if (num_(r[cl.ton]) > 0 && !laLoGuiCty_(r[cl.lo]) && num_(r[cl.con]) < CAN_DATE_BIET_ && qcCK.base[r[cl.ma]]) conHan6[qcCK.base[r[cl.ma]]] = 1; });
+    Object.keys(qcCK.nhom).forEach(g => {
+      const ds = qcCK.nhom[g], b = qcCK.base[ds[0]], h = hang[b];
+      if (!h || !h.dangBan || AN.BO_QUA.test(h.ten) || AN.COMBO.test(h.ten) || !kho[b] || conHan6[b]) return;
+      const rate = ds.reduce((t, m) => t + (ban[m] ? ban[m].q30 : 0) * (qcCK.heSo[m] || 1), 0) / 30;
+      const ton21 = kho[b].k21;
+      if (rate <= 0 || ton21 / rate <= VE31_NGAY_THUA_) return;
+      const thung = coThung_(hang, qcCK, b), sl = slVeKho31_(rate, ton21, thung);
+      if (!sl) return;
+      const dvt = (h.ten.match(/\(([^()]*)\)\s*$/) || ['', 'đơn vị'])[1];
+      veKho31.push({ v: sl * h.gv, s: ngan_(h.ten, 55) + ': Kho 21 còn ' + so_(ton21) + ' (đủ ~' + Math.round(ton21 / rate) + ' ngày bán) → chuyển ' +
+        so_(sl) + ' ' + dvt + (thung > 1 ? ' (' + so_(sl / thung) + ' thùng)' : '') + ' về Kho 31, Kho 21 giữ ' + so_(ton21 - sl) + ' (~' + Math.round((ton21 - sl) / rate) + ' ngày)' });
+    });
+    veKho31.sort((a, b) => b.v - a.v);
+  }
+
+  const coViec = sapHet.length + daHet.length + chuyen.length + canDate.length + hetHan.length + veKho31.length;
   if (!coViec) return; // không có việc thì im lặng
 
   const canhBao = [stale_(hh, 6), stale_(lh, 6)].filter(String);
@@ -468,6 +489,7 @@ function baoCaoTonKho_() {
       { title: '📦 ĐÃ HẾT MÀ ĐANG BÁN CHẠY', lines: daHet.map(x => x.s) },
       { title: '📦 SẮP HẾT (dưới 7 ngày bán)', lines: sapHet.map(x => x.s) },
       { title: '🔁 ĐỀ XUẤT CHUYỂN KHO 31 → 21 (theo cách anh hay chuyển: nguyên thùng, đủ bán 5–30 ngày tùy hàng)', lines: chuyen },
+      { title: '↩️ ĐỀ XUẤT CHUYỂN KHO 21 → 31 (Kho 21 để quá ' + VE31_NGAY_THUA_ + ' ngày bán; chuyển bớt cho rộng chỗ, giữ lại ~20 ngày)', lines: veKho31.map(x => x.s), max: 15 },
       { title: '🔥 CẬN DATE DƯỚI 90 NGÀY – ĐẨY DEAL', lines: canDate.map(x => x.s), max: 15 },
       { title: '⛔ LÔ ĐÃ HẾT HẠN CÒN TỒN', lines: hetHan.map(x => x.s), max: 10 },
       { title: '⏳ CẬN DATE 90 NGÀY – 6 THÁNG (để biết)', lines: canDate6.map(x => x.s), max: 10 },
@@ -645,6 +667,23 @@ function slChuyenKho_(rate, ton31, thung) {
   else { const b = can <= 60 ? 5 : can <= 200 ? 10 : 50; sl = Math.max(b, Math.ceil(can / b) * b); }
   if (sl >= ton31 || ton31 - sl < sl / 2) sl = ton31; // Kho 31 còn ít: dọn hết sang như anh hay làm
   return sl;
+}
+
+/* ---------- Chuyển Kho 21 → 31: Kho 21 để quá nhiều thì chuyển bớt về Kho 31 cho rộng chỗ ----------
+ * Học từ phiếu chuyển 21 → 31 của anh An (687 dòng 06–12/2026; ước tính lại tồn Kho 21 lúc chuyển được 48 dòng):
+ * anh chuyển khi Kho 21 đủ bán khoảng 45–50 ngày trở lên, chuyển xong Kho 21 còn đủ bán khoảng 20 ngày.
+ * Không đề xuất hàng có lô còn hạn dưới 6 tháng (để Kho 21 bán trước) và hàng 30 ngày không bán (xem mục Tồn lâu). */
+const VE31_NGAY_THUA_ = 45;
+function giuLaiKho21_(rate) { return rate * Math.max(20, ngayChuyenMuc_(rate) + 7); }
+
+/** Số lượng đề xuất chuyển Kho 21 → 31 (làm tròn XUỐNG nguyên thùng / số chẵn, để Kho 21 không thiếu). 0 = không chuyển. */
+function slVeKho31_(rate, ton21, thung) {
+  let sl = ton21 - giuLaiKho21_(rate);
+  if (sl <= 0) return 0;
+  if (thung > 1) sl = Math.floor(sl / thung) * thung;
+  else if (thung === 1) sl = Math.floor(sl);
+  else { const b = sl <= 60 ? 5 : sl <= 200 ? 10 : 50; sl = Math.floor(sl / b) * b; }
+  return sl > 0 ? sl : 0;
 }
 
 function nhomQuyCach_(hang) {
