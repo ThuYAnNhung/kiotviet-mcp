@@ -32,7 +32,7 @@ HANVET = [["SP000714", "Hantox", "Lọ", 17700, 0, None, 450, "2026", datetime(2
 
 
 def test_doc_viec_khop_tong(tmp_path):
-    p = tao_file(tmp_path, "hv", HANVET, {"ma_ncc": "NCC000045", "tong_tien": 10761000})
+    p = tao_file(tmp_path, "hv", HANVET, {"ma_ncc": "NCC000045", "tong_tien": 10761000, "so_hoa_don": "00012345"})
     v = np.doc_viec(p)
     assert v["tong"] == 10761000 and len(v["dong"]) == 3 and v["ma_ncc"] == "NCC000045"
 
@@ -45,7 +45,7 @@ def test_lech_tong_thi_loi(tmp_path):
 
 def test_giam_gia_tien_va_phan_tram_va_ck_phieu(tmp_path):
     dong = [["A", "", "", 100000, 10000, None, 2], ["B", "", "", 200000, None, 5, 1]]
-    p = tao_file(tmp_path, "x", dong, {"ma_ncc": "N1", "tong_tien": 180000 + 190000 - 20000, "chiet_khau_phieu": 20000})
+    p = tao_file(tmp_path, "x", dong, {"ma_ncc": "N1", "tong_tien": 180000 + 190000 - 20000, "chiet_khau_phieu": 20000, "so_hoa_don": "1"})
     assert np.doc_viec(p)["tong"] == 350000
 
 
@@ -69,7 +69,7 @@ def test_doc_tien_tren_web():
 
 def test_da_lam_va_chuyen(tmp_path):
     tm = np.thu_muc(tmp_path)
-    p = tao_file(tm["cho-nhap"], "hv", HANVET, {"ma_ncc": "NCC000045", "tong_tien": 10761000})
+    p = tao_file(tm["cho-nhap"], "hv", HANVET, {"ma_ncc": "NCC000045", "tong_tien": 10761000, "so_hoa_don": "00012345"})
     vt = np.dau_van_tay(p)
     np.ghi_da_lam(tmp_path, vt, {"ket_qua": "ĐÃ LƯU TẠM PN1"})
     assert vt in np.da_lam(tmp_path)
@@ -86,3 +86,25 @@ def test_cau_hinh(tmp_path):
     p.write_text("{}", encoding="utf-8")
     with pytest.raises(SystemExit):
         np.doc_cau_hinh(p)
+
+
+def test_ghi_chu_mo_dau_so_hoa_don_va_lech_gia(tmp_path):
+    tt = {"ma_ncc": "NCC000045", "tong_tien": 10761000, "so_hoa_don": "00012345",
+          "lech_gia": [{"ten": "Hantox 50ml", "cu": 17700, "moi": 18200}], "ghi_chu": "Giao 13/12"}
+    v = np.doc_viec(tao_file(tmp_path, "hv", HANVET, tt))
+    assert v["ghi_chu"] == "HĐ 00012345 | Lệch giá: Hantox 50ml 17,700 → 18,200 | Giao 13/12"
+    assert np.ghep_ghi_chu({"so_hoa_don": ["00010044", "00010045"]}) == "HĐ 00010044, 00010045"
+
+
+def test_thieu_so_hoa_don_thi_loi(tmp_path):
+    with pytest.raises(np.LoiPhieu, match="so_hoa_don"):
+        np.doc_viec(tao_file(tmp_path, "hv", HANVET, {"ma_ncc": "NCC000045", "tong_tien": 10761000}))
+
+
+def test_ban_sao_cuc_bo(tmp_path):
+    p = tao_file(tmp_path, "hv", HANVET, None)
+    b = np.ban_sao_cuc_bo(p)
+    assert b.name == "phieu_nhap.xlsx" and b.read_bytes() == p.read_bytes() and b.parent != p.parent
+    hong = tmp_path / "rong.xlsx"; hong.write_bytes(b"")
+    with pytest.raises(np.LoiPhieu, match="không phải file Excel"):
+        np.ban_sao_cuc_bo(hong)

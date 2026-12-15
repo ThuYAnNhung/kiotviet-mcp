@@ -8,7 +8,12 @@ Không bao giờ bấm "Hoàn thành". Anh An (hoặc anh em) kiểm phiếu t�
 
 Cách giao việc: Kế toán bỏ vào thư mục  <thu_muc_goc>/cho-nhap/  hai file cùng tên:
     Hanvet_13-12.xlsx   (đúng mẫu "MauFileNhapHang" của KiotViet, có cột Lô/Hạn sử dụng)
-    Hanvet_13-12.json   {"ma_ncc": "NCC000045", "tong_tien": 10761000, "ghi_chu": "Bảng kê Hanvet 13/12/2026"}
+    Hanvet_13-12.json   {"ma_ncc": "NCC000045", "tong_tien": 10761000, "so_hoa_don": "00012345",
+                         "lech_gia": [{"ten": "Hantox 50ml", "cu": 17700, "moi": 18200}], "ghi_chu": "..."}
+    so_hoa_don BẮT BUỘC (chuỗi, hoặc danh sách khi 1 phiếu gộp nhiều HĐ, vd Eco 5% + KCT).
+    Ghi chú phiếu do máy ghép, LUÔN mở đầu bằng số HĐ (luật anh An 14/12/2026):
+        "HĐ 00012345 | Lệch giá: Hantox 50ml 17,700 → 18,200 | ..."
+    Thưởng bia, chiết khấu cuối tháng KHÔNG ghi vào phiếu.
 Thư mục gốc nên là một thư mục Google Drive được "Google Drive cho máy tính" đồng bộ về máy.
 
 Chạy:
@@ -16,6 +21,7 @@ Chạy:
     python nhap_phieu.py --thu           # làm 1 phiếu nhưng DỪNG trước Lưu tạm, để anh xem màn hình
     python nhap_phieu.py                 # làm hết phiếu đang chờ rồi thoát
     python nhap_phieu.py --theo-doi      # chạy liên tục, 2 phút xem thư mục 1 lần
+    python nhap_phieu.py --kiem-file     # chỉ nhập thử các file trong thu-file/ (KHÔNG làm phiếu, không lưu)
 """
 from __future__ import annotations
 
@@ -25,7 +31,9 @@ import json
 import re
 import shutil
 import sys
+import tempfile
 import time
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -52,6 +60,15 @@ CHU_MAC_DINH = {
 
 class LoiPhieu(Exception):
     """Lỗi làm phiếu: dừng phiếu này, chuyển vào thư mục loi/."""
+
+
+class LoiDinhDang(LoiPhieu):
+    """KiotViet trả "Tệp tin không đúng định dạng". Nhật ký mạng 15/12/2026: lỗi do máy chủ KiotViet, NGẪU NHIÊN
+    (cùng 1 file lượt này nhận, lượt sau chê; khi chê máy chủ trả lời chậm 6–12 giây, khi nhận < 1 giây).
+    Chưa lưu gì → mở trang mới và thử lại."""
+
+
+SO_LAN_THU_FILE = 8
 
 
 # ---------------------------------------------------------------- phần không cần trình duyệt (có test)
@@ -126,7 +143,48 @@ def doc_viec(xlsx: Path) -> dict:
     tong = sum(d["thanh_tien"] for d in dong) - so(tt.get("chiet_khau_phieu"))
     if abs(tong - so(tt["tong_tien"])) > 0.5:
         raise LoiPhieu(f"Tổng file Excel {tong:,.0f} khác tổng bảng kê {so(tt['tong_tien']):,.0f}.")
-    return {"xlsx": xlsx, "json": js, "dong": dong, "tong": tong, **tt}
+    return {"xlsx": xlsx, "json": js, "dong": dong, "tong": tong, **tt, "ghi_chu": ghep_ghi_chu(tt)}
+
+
+def _tien(x) -> str:
+    return f"{so(x):,.0f}"
+
+
+def ghep_ghi_chu(tt: dict) -> str:
+    """Ghi chú phiếu: 'HĐ <số> | Lệch giá: <tên> <cũ> → <mới>; ... | <ghi chú thêm>'. Thiếu số HĐ thì lỗi."""
+    shd = tt.get("so_hoa_don")
+    ds = [str(x).strip() for x in (shd if isinstance(shd, list) else [shd]) if x not in (None, "") and str(x).strip()]
+    if not ds:
+        raise LoiPhieu("File .json thiếu so_hoa_don: ghi chú phiếu phải mở đầu bằng số hóa đơn.")
+    phan = ["HĐ " + ", ".join(ds)]
+    lech = []
+    for m in tt.get("lech_gia") or []:
+        if isinstance(m, dict):
+            lech.append(f"{m['ten']} {_tien(m['cu'])} → {_tien(m['moi'])}")
+        elif str(m).strip():
+            lech.append(str(m).strip())
+    if lech:
+        phan.append("Lệch giá: " + "; ".join(lech))
+    them = str(tt.get("ghi_chu") or "").strip()
+    if them:
+        phan.append(them)
+    return " | ".join(phan)
+
+
+def ban_sao_cuc_bo(xlsx: Path) -> Path:
+    """Chép file sang thư mục tạm trên ổ máy, tên chữ không dấu, rồi mới đưa cho Chrome.
+
+    Vì sao: 15/12/2026 --kiem-file đọc thẳng từ thư mục Google Drive thì 6/7 file bị KiotViet báo
+    "Tệp tin không đúng định dạng", dù file T3 và T5 giống hệt nhau về cấu trúc (chỉ khác 1 dòng hàng) và T5 được nhận.
+    Nghi Chrome đọc file Google Drive (chế độ trực tuyến) không trọn. Bản sao cục bộ loại bỏ khả năng đó."""
+    du_lieu = xlsx.read_bytes()
+    if len(du_lieu) < 100 or du_lieu[:2] != b"PK":
+        raise LoiPhieu(f"File {xlsx.name} đọc ra {len(du_lieu)} byte, không phải file Excel (Google Drive chưa tải xong?).")
+    dich = Path(tempfile.mkdtemp(prefix="kv_nhap_")) / "phieu_nhap.xlsx"
+    dich.write_bytes(du_lieu)
+    if not zipfile.is_zipfile(dich):
+        raise LoiPhieu(f"File {xlsx.name} hỏng (không mở được như file Excel).")
+    return dich
 
 
 def dau_van_tay(xlsx: Path) -> str:
@@ -204,43 +262,55 @@ def chup(page, thu_muc_anh: Path, ten: str) -> Path:
     return p
 
 
-def chon_kho(page, chu: dict, tm: dict, ten: str) -> bool:
-    """KiotViet hỏi "Chọn kho hàng" (Chi nhánh Tô Hiệu, Kho hàng: Chọn kho) trước khi tạo phiếu → chọn Kho 21.
-    Trả True nếu đã chọn, False nếu không có hộp này."""
-    hop = page.get_by_text(chu["hop_chon_kho"], exact=True)
-    if hop.count() == 0 or not hop.first.is_visible():
+def nhin_thay(page, chu_hien: str, trong: str = ""):
+    """Phần tử đang hiện có đúng chữ (KiotViet dùng thẻ <a> làm nút, không phải <button>)."""
+    return page.locator(f'{trong} :text-is("{chu_hien}"):visible'.strip())
+
+
+JS_CHON_KHO = """(kho) => {
+  const w = document.querySelector('.k-window-select-warehouse');
+  if (!w) return 'khong-co-hop';
+  const s = w.querySelector('select');
+  if (!s) return 'khong-co-o-chon';
+  const o = [...s.options].find(x => x.text.trim() === kho);
+  if (!o) return 'khong-co-lua-chon: ' + [...s.options].map(x => x.text.trim()).join(', ');
+  const dd = window.jQuery && window.jQuery(s).data('kendoDropDownList');
+  if (dd) { dd.value(o.value); dd.trigger('change'); }
+  else { s.value = o.value; s.dispatchEvent(new Event('change', {bubbles: true})); }
+  return 'ok';
+}"""
+
+
+def bo_qua_ban_nhap(page) -> bool:
+    """KiotViet hỏi "Mở bản nháp" (bản nháp còn trong trình duyệt từ lần chạy trước, chưa lưu lên máy chủ)
+    → bấm "Bỏ qua" để bắt đầu phiếu trắng. Không đụng phiếu nào trên máy chủ. (Ảnh anh An gửi 14/12/2026.)"""
+    if page.locator(':text("Mở bản nháp"):visible').count() == 0:
         return False
-    # Khung hộp thoại = phần tử nhỏ nhất chứa cả tiêu đề và nút Xác nhận
-    o = page.locator("div").filter(has_text=chu["hop_chon_kho"]).filter(
-        has=page.get_by_role("button", name=chu["nut_xac_nhan"])).last
-    ok = False
-    try:
-        chon = o.locator("select")
-        if chon.count():
-            chon.first.select_option(label=chu["ten_kho"], timeout=5000)
-            ok = True
-        else:
-            o.get_by_text(re.compile(r"^\s*Chọn kho\s*$")).last.click(timeout=5000)
-            page.wait_for_timeout(800)
-            muc = page.get_by_text(chu["ten_kho"], exact=True)
-            if muc.count() == 0:
-                page.keyboard.type(chu["ten_kho"], delay=50)   # ô chọn có ô gõ tìm
-                page.wait_for_timeout(800)
-                muc = page.get_by_text(chu["ten_kho"], exact=True)
-            if muc.count():
-                muc.last.click(timeout=5000)
-                ok = True
-    except Exception as e:
-        print(f"Chọn kho chưa được: {e}")
-    if not ok:
-        chup(page, tm["anh-chup"], ten + "_khong-chon-duoc-kho")
-        raise LoiPhieu(f"Không chọn được '{chu['ten_kho']}' trong hộp Chọn kho hàng. Dừng (đã lưu ảnh + HTML).")
-    page.wait_for_timeout(500)
-    o.get_by_role("button", name=chu["nut_xac_nhan"]).first.click(timeout=5000)
+    nut = page.locator(':text-is("Bỏ qua"):visible')
+    if nut.count() == 0:
+        raise LoiPhieu("Thấy hộp 'Mở bản nháp' nhưng không thấy nút Bỏ qua. Dừng.")
+    nut.last.click(timeout=5000)
     page.wait_for_timeout(1500)
-    if hop.count() and hop.first.is_visible():
-        chup(page, tm["anh-chup"], ten + "_chua-chon-duoc-kho")
-        raise LoiPhieu("Chưa chọn được Kho 21 trong hộp Chọn kho hàng. Dừng.")
+    return True
+
+
+def chon_kho(page, chu: dict, tm: dict, ten: str) -> bool:
+    """KiotViet hỏi "Chọn kho hàng" (khung .k-window-select-warehouse, ô chọn Kendo trên <select> ẩn, nút <a>Xác nhận</a>;
+    xem HTML thật 14/12/2026) → chọn Kho 21 rồi Xác nhận. Trả True nếu đã chọn, False nếu không có hộp này."""
+    hop = page.locator(".k-window-select-warehouse:visible")
+    if hop.count() == 0:
+        return False
+    kho = chu["ten_kho"]
+    kq = page.evaluate(JS_CHON_KHO, kho)
+    page.wait_for_timeout(800)
+    if kq != "ok" or hop.locator(f':text-is("{kho}"):visible').count() == 0:
+        chup(page, tm["anh-chup"], ten + "_khong-chon-duoc-kho")
+        raise LoiPhieu(f"Không chọn được '{kho}' trong hộp Chọn kho hàng ({kq}). Dừng (đã lưu ảnh + HTML).")
+    nhin_thay(page, chu["nut_xac_nhan"], ".k-window-select-warehouse").last.click(timeout=5000)
+    page.wait_for_timeout(1500)
+    if page.locator(".k-window-select-warehouse:visible").count():
+        chup(page, tm["anh-chup"], ten + "_chua-dong-hop-kho")
+        raise LoiPhieu("Đã chọn kho nhưng hộp Chọn kho hàng chưa đóng. Dừng.")
     return True
 
 
@@ -255,6 +325,8 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             raise LoiPhieu("KiotViet đang đòi đăng nhập. Chạy: python nhap_phieu.py --dang-nhap")
 
         page.wait_for_timeout(2000)
+        if bo_qua_ban_nhap(page):
+            cho_yen(page)
         chon_kho(page, chu, tm, ten)
         van_ban = page.inner_text("body")
         if chu["ten_chi_nhanh"] not in van_ban:
@@ -262,18 +334,80 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             raise LoiPhieu(f"Không thấy chi nhánh '{chu['ten_chi_nhanh']}' (Kho 21) trên màn hình. Dừng.")
 
         # 1. Nhập file (ô chọn file ẩn sau nút "Chọn file dữ liệu", chỉ có khi bảng hàng còn trống)
-        o_file = page.locator("input[type=file]")
+        o_file = page.locator("input#files[type=file]")
+        if o_file.count() == 0:
+            o_file = page.locator("input[type=file][title*='file dữ liệu']")
         if o_file.count() == 0:
             chup(page, tm["anh-chup"], ten + "_khong-thay-o-file")
             raise LoiPhieu("Không thấy nút Chọn file dữ liệu (bảng hàng phải trống). Dừng.")
-        o_file.first.set_input_files(str(viec["xlsx"]))
-        page.wait_for_timeout(1500)
+        kich_thuoc = viec["xlsx"].stat().st_size
+        print(f"File: {viec['xlsx']} ({kich_thuoc} byte, đầu file {viec['xlsx'].read_bytes()[:2]!r})")
+        mang = []          # ghi lại các lần web gửi/nhận khi nhập file, để biết KiotViet chê file vì sao
+
+        tra_loi = []       # chỉ giữ lại, đọc nội dung sau (không gọi lệnh chờ trong lúc nhận sự kiện)
+
+        def ghi_mang(r):
+            rq = r.request
+            if rq.resource_type in ("xhr", "fetch") and (
+                    rq.method == "POST" or any(k in r.url.lower() for k in ("import", "upload", "excel", "file"))):
+                tra_loi.append(r)
+        page.on("response", ghi_mang)
+        page.on("console", lambda m: mang.append(f"console {m.type}: {m.text[:500]}") if m.type in ("error", "warning") else None)
+        # Bấm nút như người (hộp chọn file của trình duyệt). Có lần KiotViet không nhận file mà không báo gì
+        # (14/12/2026 16:09) → chờ thấy mã hàng đầu tiên trên bảng, chưa thấy thì chọn lại, tối đa 3 lần.
+        ban_sao = ban_sao_cuc_bo(viec["xlsx"])
+        print(f"Bản sao cục bộ: {ban_sao}")
+        ma_dau = viec["dong"][0]["ma"]
+        da_vao = False
+        for lan in range(1, 4):
+            try:
+                if lan == 2:
+                    raise RuntimeError("lần 2 đặt thẳng vào ô file")
+                with page.expect_file_chooser(timeout=8000) as fc:
+                    page.locator(".k-upload-button:visible").first.click(timeout=5000)
+                fc.value.set_files(str(ban_sao))
+                print(f"Lần {lan}: đã chọn file qua nút Chọn file dữ liệu.")
+            except Exception as e:
+                print(f"Lần {lan}: đặt thẳng file vào ô file ({str(e).splitlines()[0][:80]}).")
+                page.locator("input#files[type=file]").first.set_input_files(str(ban_sao))
+            for _ in range(15):
+                page.wait_for_timeout(1000)
+                chon_kho(page, chu, tm, ten)
+                nut_th = nhin_thay(page, chu["nut_thuc_hien"])
+                if nut_th.count():
+                    nut_th.last.click(timeout=10000)
+                if page.locator(':text("không đúng định dạng"):visible').count():
+                    break
+                if page.locator(f'.k-grid :text("{ma_dau}"), table :text("{ma_dau}")').count() or \
+                        ma_dau in page.inner_text("body"):
+                    da_vao = True
+                    break
+            if da_vao or page.locator(':text("không đúng định dạng"):visible').count():
+                break
+            if page.locator(".k-upload-button:visible").count() == 0:
+                break
+        print("Hàng đã vào bảng." if da_vao else "Chọn file 3 lần, hàng chưa vào bảng.")
+        page.wait_for_timeout(6000)
+        page.remove_listener("response", ghi_mang)
+        for r in tra_loi:
+            try:
+                mang.append(f"{r.request.method} {r.status} {r.url}\n{(r.text() or '')[:3000]}")
+            except Exception as e:
+                mang.append(f"{r.request.method} {r.status} {r.url} (không đọc được nội dung: {e})")
+        loi_file = page.locator(':text("không đúng định dạng"):visible')
+        if loi_file.count() or mang:
+            anh = chup(page, tm["anh-chup"], ten + ("_file-sai-dinh-dang" if loi_file.count() else "_sau-chon-file"))
+            nk = anh.with_suffix(".mang.txt")
+            nk.write_text("\n\n".join(mang) or "(không có lần gửi/nhận nào)", encoding="utf-8")
+            print(f"Nhật ký web khi nhập file: {nk.name} ({len(mang)} mục)")
+            for m in mang[:8]:
+                print("  " + m.replace("\n", " | ")[:300])
+        if loi_file.count():
+            raise LoiDinhDang("KiotViet báo tệp tin không đúng định dạng. Chưa lưu.")
         chon_kho(page, chu, tm, ten)            # có máy hỏi kho sau khi chọn file
-        nut_th = page.get_by_role("button", name=re.compile(chu["nut_thuc_hien"], re.I))
-        if nut_th.count() == 0:
-            nut_th = page.get_by_text(chu["nut_thuc_hien"], exact=True)
+        nut_th = nhin_thay(page, chu["nut_thuc_hien"])
         if nut_th.count():
-            nut_th.first.click()
+            nut_th.last.click(timeout=10000)
         cho_yen(page)
         page.wait_for_timeout(4000)
         chon_kho(page, chu, tm, ten)
@@ -287,16 +421,26 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             raise LoiPhieu(f"Sau khi nhập file không thấy mã: {', '.join(thieu)}. Dừng, chưa lưu.")
 
         # 2. Nhà cung cấp
-        o_ncc = page.get_by_placeholder(re.compile(chu["o_tim_ncc"], re.I)).first
+        o_ncc = page.locator("#idSupplierSearchTerm")
+        if o_ncc.count() == 0:
+            o_ncc = page.get_by_placeholder(re.compile(chu["o_tim_ncc"], re.I))
+        o_ncc = o_ncc.first
         o_ncc.click()
         o_ncc.fill(viec["ma_ncc"])
         page.wait_for_timeout(2000)
-        goi_y = page.get_by_text(viec["ma_ncc"], exact=False)
-        if goi_y.count() == 0:
+        # Danh sách gợi ý chỉ hiện TÊN + SỐ ĐIỆN THOẠI (không hiện mã NCC): <li suggestion val="Công ty Hanvet">
+        # (HTML thật 14/12/2026). Tìm theo mã thì phải ra đúng 1 gợi ý mới bấm.
+        goi_y = page.locator("li[suggestion]:visible")
+        if goi_y.count() != 1:
             chup(page, tm["anh-chup"], ten + "_khong-thay-ncc")
-            raise LoiPhieu(f"Không tìm thấy NCC {viec['ma_ncc']}. Dừng, chưa lưu.")
-        goi_y.last.click()
+            raise LoiPhieu(f"Tìm NCC {viec['ma_ncc']} ra {goi_y.count()} gợi ý (cần đúng 1). Dừng, chưa lưu.")
+        ten_goi_y = (goi_y.first.get_attribute("val") or goi_y.first.inner_text()).strip()
+        if viec.get("ten_ncc") and viec["ten_ncc"].lower() not in ten_goi_y.lower():
+            chup(page, tm["anh-chup"], ten + "_sai-ncc")
+            raise LoiPhieu(f"Mã {viec['ma_ncc']} ra '{ten_goi_y}', khác tên NCC '{viec['ten_ncc']}'. Dừng, chưa lưu.")
+        goi_y.first.click()
         page.wait_for_timeout(1500)
+        print(f"Đã chọn NCC: {ten_goi_y} ({viec['ma_ncc']})")
 
         # 3. Ghi chú
         if viec.get("ghi_chu"):
@@ -316,10 +460,12 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             return "CHẠY THỬ, chưa lưu"
 
         # 5. Lưu tạm (KHÔNG BAO GIỜ bấm Hoàn thành)
-        nut = page.get_by_role("button", name=re.compile(chu["nut_luu_tam"], re.I))
+        nut = nhin_thay(page, chu["nut_luu_tam"])     # <a ng-click="saveData(false)">Lưu tạm</a>
         if nut.count() == 0:
-            nut = page.get_by_text(chu["nut_luu_tam"], exact=True)
-        nut.first.click()
+            raise LoiPhieu("Không thấy nút Lưu tạm. Dừng, chưa lưu.")
+        if chu["nut_hoan_thanh"] in (nut.last.inner_text() or ""):
+            raise LoiPhieu("Nút tìm được là Hoàn thành, không bấm. Dừng.")
+        nut.last.click(timeout=10000)
         cho_yen(page)
         page.wait_for_timeout(3000)
         anh = chup(page, tm["anh-chup"], ten + "_da-luu-tam")
@@ -350,7 +496,15 @@ def lam_tat_ca(ch: dict, chi_thu: bool) -> int:
                 if van_tay in da_lam(goc):
                     raise LoiPhieu(f"File này đã lưu tạm trước đây ({da_lam(goc)[van_tay].get('ket_qua')}). Không làm lại.")
                 viec = doc_viec(xlsx)
-                kq = lam_mot_phieu(ctx, ch, viec, tm, chi_thu)
+                for lan in range(1, SO_LAN_THU_FILE + 1):
+                    try:
+                        kq = lam_mot_phieu(ctx, ch, viec, tm, chi_thu)
+                        break
+                    except LoiDinhDang:
+                        if lan == SO_LAN_THU_FILE:
+                            raise LoiPhieu(f"KiotViet chê định dạng {lan} lần liền. Chưa lưu, anh nhập tay hoặc chạy lại sau.")
+                        print(f"KiotViet chê định dạng (lần {lan}), máy chủ chập chờn: chờ 15 giây rồi thử lại.")
+                        time.sleep(15)
                 print(f"[{gio}] {xlsx.name}: {kq}")
                 if not chi_thu:
                     ghi_da_lam(goc, van_tay, {"file": xlsx.name, "gio": gio, "ket_qua": kq})
@@ -369,6 +523,107 @@ def lam_tat_ca(ch: dict, chi_thu: bool) -> int:
     return len(ds)
 
 
+def kiem_file(ch: dict) -> int:
+    """KIỂM FILE (không làm phiếu, không chọn NCC, không lưu): lần lượt nhập từng file trong <thu_muc_goc>/thu-file/
+    vào màn hình Nhập hàng, ghi KiotViet nhận hay chê, rồi đóng trang. Dùng để tìm vì sao KiotViet báo
+    "Tệp tin không đúng định dạng" (14/12/2026: file 16:04 nhận, file 16:18 bị chê). Kết quả ghi vào thu-file/ket-qua.txt."""
+    goc = Path(ch["thu_muc_goc"]).expanduser()
+    tm = thu_muc(goc)
+    thu = goc / "thu-file"
+    thu.mkdir(parents=True, exist_ok=True)
+    ds = sorted(thu.glob("*.xlsx"))
+    if not ds:
+        print(f"Không có file nào trong {thu}.")
+        return 0
+    chu = ch["chu_tren_web"]
+    pw, ctx = mo_chrome(ch)
+    dong_kq = []
+    try:
+        # Mỗi file thử tới khi được nhận, tối đa SO_LAN_THU_FILE lần (máy chủ KiotViet chê ngẫu nhiên).
+        for luot, xlsx in [(l, x) for l in range(1, SO_LAN_THU_FILE + 1) for x in ds]:
+            if any(d.startswith(f"{xlsx.name}: NHẬN") for d in dong_kq):
+                continue                      # file đã được nhận ở lần trước, không thử nữa
+            ten = f"kiem_L{luot}_" + xlsx.stem
+            page = ctx.new_page()
+            nhat_ky = []      # mọi lần web gửi/nhận khi nhập file + lỗi console, để biết KiotViet chê vì sao
+            t0 = time.time()
+
+            def ghi_rq(rq, nk=nhat_ky, t0=t0):
+                if rq.resource_type in ("xhr", "fetch") and rq.method != "GET":
+                    try:
+                        co = len(rq.post_data_buffer or b"")
+                    except Exception:
+                        co = -1
+                    nk.append(f"{time.time()-t0:6.1f}s GỬI {rq.method} {rq.url} ({co} byte)")
+
+            def ghi_rs(r, nk=nhat_ky, t0=t0):
+                rq = r.request
+                if rq.resource_type in ("xhr", "fetch") and (rq.method != "GET" or any(
+                        x in r.url.lower() for x in ("import", "upload", "excel", "file"))):
+                    try:
+                        than = (r.text() or "")[:1500]
+                    except Exception as e:
+                        than = f"(không đọc được: {e})"
+                    nk.append(f"{time.time()-t0:6.1f}s NHẬN {r.status} {rq.method} {r.url}\n    {than}")
+            page.on("request", ghi_rq)
+            page.on("response", ghi_rs)
+            page.on("console", lambda m, nk=nhat_ky, t0=t0: nk.append(
+                f"{time.time()-t0:6.1f}s console {m.type}: {m.text[:500]}") if m.type in ("error", "warning") else None)
+            page.on("pageerror", lambda e, nk=nhat_ky, t0=t0: nk.append(f"{time.time()-t0:6.1f}s LỖI JS: {str(e)[:500]}"))
+            try:
+                ma = [d["ma"] for d in doc_file_excel(xlsx)]
+                ban_sao = ban_sao_cuc_bo(xlsx)
+                page.goto(ch["dia_chi_nhap_hang"], wait_until="domcontentloaded")
+                cho_yen(page)
+                if dang_o_trang_dang_nhap(page):
+                    raise LoiPhieu("KiotViet đang đòi đăng nhập. Chạy: python3 nhap_phieu.py --dang-nhap")
+                page.wait_for_timeout(2000)
+                if bo_qua_ban_nhap(page):
+                    cho_yen(page)
+                chon_kho(page, chu, tm, ten)
+                try:
+                    with page.expect_file_chooser(timeout=8000) as fc:
+                        page.locator(".k-upload-button:visible").first.click(timeout=5000)
+                    fc.value.set_files(str(ban_sao))
+                except Exception:
+                    page.locator("input#files[type=file]").first.set_input_files(str(ban_sao))
+                nhat_ky.append(f"{time.time()-t0:6.1f}s đã chọn file {xlsx.name} ({ban_sao.stat().st_size} byte)")
+                kq = "KHÔNG PHẢN ỨNG (không báo lỗi, hàng không vào bảng)"
+                for _ in range(20):
+                    page.wait_for_timeout(1000)
+                    chon_kho(page, chu, tm, ten)
+                    nut_th = nhin_thay(page, chu["nut_thuc_hien"])
+                    if nut_th.count():
+                        nhat_ky.append(f"{time.time()-t0:6.1f}s bấm Thực hiện")
+                        nut_th.last.click(timeout=10000)
+                    if page.locator(':text("không đúng định dạng"):visible').count():
+                        kq = "BỊ CHÊ: tệp tin không đúng định dạng"
+                        break
+                    van_ban = page.inner_text("body")
+                    vao = [m for m in ma if m in van_ban]
+                    if len(vao) == len(ma):
+                        kq = f"NHẬN: {len(vao)}/{len(ma)} mã vào bảng"
+                        break
+                    if vao:
+                        kq = f"NHẬN MỘT PHẦN: {len(vao)}/{len(ma)} mã ({', '.join(vao)})"
+                anh = chup(page, tm["anh-chup"], ten)
+                page.wait_for_timeout(1500)
+                anh.with_suffix(".mang.txt").write_text(kq + "\n" + "\n".join(nhat_ky) + "\n", encoding="utf-8")
+            except LoiPhieu as e:
+                kq = f"LỖI: {e}"
+            except Exception as e:
+                kq = f"LỖI TRÌNH DUYỆT: {str(e).splitlines()[0][:200]}"
+            finally:
+                page.close()          # không lưu gì, bỏ trang
+            print(f"Lần {luot} {xlsx.name}: {kq}")
+            dong_kq.append(f"{xlsx.name}: {kq} (lần {luot})")
+    finally:
+        ctx.close()
+        pw.stop()
+    (thu / "ket-qua.txt").write_text(f"{datetime.now():%d/%m/%Y %H:%M}\n" + "\n".join(dong_kq) + "\n", encoding="utf-8")
+    return len(ds)
+
+
 def dang_nhap(ch: dict) -> None:
     pw, ctx = mo_chrome(ch)
     page = ctx.new_page()
@@ -384,10 +639,15 @@ def main(argv=None) -> None:
     ap.add_argument("--dang-nhap", action="store_true", help="mở Chrome riêng để đăng nhập KiotViet lần đầu")
     ap.add_argument("--thu", action="store_true", help="làm 1 phiếu, dừng trước Lưu tạm")
     ap.add_argument("--theo-doi", action="store_true", help="chạy liên tục")
+    ap.add_argument("--kiem-file", action="store_true", help="chỉ nhập thử các file trong thu-file/, không lưu")
     a = ap.parse_args(argv)
     ch = doc_cau_hinh()
     if a.dang_nhap:
         return dang_nhap(ch)
+    if a.kiem_file:
+        kiem_file(ch)
+        print("Xong kiểm file. Kết quả ở thu-file/ket-qua.txt")
+        return
     if not a.theo_doi:
         n = lam_tat_ca(ch, a.thu)
         print("Không có phiếu nào đang chờ." if n == 0 else "Xong.")
