@@ -31,7 +31,9 @@ import json
 import re
 import shutil
 import sys
+import tempfile
 import time
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -158,6 +160,22 @@ def ghep_ghi_chu(tt: dict) -> str:
     if them:
         phan.append(them)
     return " | ".join(phan)
+
+
+def ban_sao_cuc_bo(xlsx: Path) -> Path:
+    """Chép file sang thư mục tạm trên ổ máy, tên chữ không dấu, rồi mới đưa cho Chrome.
+
+    Vì sao: 15/12/2026 --kiem-file đọc thẳng từ thư mục Google Drive thì 6/7 file bị KiotViet báo
+    "Tệp tin không đúng định dạng", dù file T3 và T5 giống hệt nhau về cấu trúc (chỉ khác 1 dòng hàng) và T5 được nhận.
+    Nghi Chrome đọc file Google Drive (chế độ trực tuyến) không trọn. Bản sao cục bộ loại bỏ khả năng đó."""
+    du_lieu = xlsx.read_bytes()
+    if len(du_lieu) < 100 or du_lieu[:2] != b"PK":
+        raise LoiPhieu(f"File {xlsx.name} đọc ra {len(du_lieu)} byte, không phải file Excel (Google Drive chưa tải xong?).")
+    dich = Path(tempfile.mkdtemp(prefix="kv_nhap_")) / "phieu_nhap.xlsx"
+    dich.write_bytes(du_lieu)
+    if not zipfile.is_zipfile(dich):
+        raise LoiPhieu(f"File {xlsx.name} hỏng (không mở được như file Excel).")
+    return dich
 
 
 def dau_van_tay(xlsx: Path) -> str:
@@ -328,6 +346,8 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
         page.on("console", lambda m: mang.append(f"console {m.type}: {m.text[:500]}") if m.type in ("error", "warning") else None)
         # Bấm nút như người (hộp chọn file của trình duyệt). Có lần KiotViet không nhận file mà không báo gì
         # (14/12/2026 16:09) → chờ thấy mã hàng đầu tiên trên bảng, chưa thấy thì chọn lại, tối đa 3 lần.
+        ban_sao = ban_sao_cuc_bo(viec["xlsx"])
+        print(f"Bản sao cục bộ: {ban_sao}")
         ma_dau = viec["dong"][0]["ma"]
         da_vao = False
         for lan in range(1, 4):
@@ -336,11 +356,11 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
                     raise RuntimeError("lần 2 đặt thẳng vào ô file")
                 with page.expect_file_chooser(timeout=8000) as fc:
                     page.locator(".k-upload-button:visible").first.click(timeout=5000)
-                fc.value.set_files(str(viec["xlsx"]))
+                fc.value.set_files(str(ban_sao))
                 print(f"Lần {lan}: đã chọn file qua nút Chọn file dữ liệu.")
             except Exception as e:
                 print(f"Lần {lan}: đặt thẳng file vào ô file ({str(e).splitlines()[0][:80]}).")
-                page.locator("input#files[type=file]").first.set_input_files(str(viec["xlsx"]))
+                page.locator("input#files[type=file]").first.set_input_files(str(ban_sao))
             for _ in range(15):
                 page.wait_for_timeout(1000)
                 chon_kho(page, chu, tm, ten)
@@ -502,11 +522,13 @@ def kiem_file(ch: dict) -> int:
     pw, ctx = mo_chrome(ch)
     dong_kq = []
     try:
-        for xlsx in ds:
-            ten = "kiem_" + xlsx.stem
+        # Mỗi file thử 2 lượt (bản sao cục bộ) để biết KiotViet chê do file hay chê ngẫu nhiên.
+        for luot, xlsx in [(l, x) for l in (1, 2) for x in ds]:
+            ten = f"kiem_L{luot}_" + xlsx.stem
             page = ctx.new_page()
             try:
                 ma = [d["ma"] for d in doc_file_excel(xlsx)]
+                ban_sao = ban_sao_cuc_bo(xlsx)
                 page.goto(ch["dia_chi_nhap_hang"], wait_until="domcontentloaded")
                 cho_yen(page)
                 if dang_o_trang_dang_nhap(page):
@@ -518,9 +540,9 @@ def kiem_file(ch: dict) -> int:
                 try:
                     with page.expect_file_chooser(timeout=8000) as fc:
                         page.locator(".k-upload-button:visible").first.click(timeout=5000)
-                    fc.value.set_files(str(xlsx))
+                    fc.value.set_files(str(ban_sao))
                 except Exception:
-                    page.locator("input#files[type=file]").first.set_input_files(str(xlsx))
+                    page.locator("input#files[type=file]").first.set_input_files(str(ban_sao))
                 kq = "KHÔNG PHẢN ỨNG (không báo lỗi, hàng không vào bảng)"
                 for _ in range(20):
                     page.wait_for_timeout(1000)
@@ -545,7 +567,7 @@ def kiem_file(ch: dict) -> int:
                 kq = f"LỖI TRÌNH DUYỆT: {str(e).splitlines()[0][:200]}"
             finally:
                 page.close()          # không lưu gì, bỏ trang
-            dong = f"{xlsx.name}: {kq}"
+            dong = f"Lượt {luot} {xlsx.name}: {kq}"
             print(dong)
             dong_kq.append(dong)
     finally:

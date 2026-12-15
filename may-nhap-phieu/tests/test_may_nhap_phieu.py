@@ -99,3 +99,12 @@ def test_ghi_chu_mo_dau_so_hoa_don_va_lech_gia(tmp_path):
 def test_thieu_so_hoa_don_thi_loi(tmp_path):
     with pytest.raises(np.LoiPhieu, match="so_hoa_don"):
         np.doc_viec(tao_file(tmp_path, "hv", HANVET, {"ma_ncc": "NCC000045", "tong_tien": 10761000}))
+
+
+def test_ban_sao_cuc_bo(tmp_path):
+    p = tao_file(tmp_path, "hv", HANVET, None)
+    b = np.ban_sao_cuc_bo(p)
+    assert b.name == "phieu_nhap.xlsx" and b.read_bytes() == p.read_bytes() and b.parent != p.parent
+    hong = tmp_path / "rong.xlsx"; hong.write_bytes(b"")
+    with pytest.raises(np.LoiPhieu, match="không phải file Excel"):
+        np.ban_sao_cuc_bo(hong)
