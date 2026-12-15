@@ -34,3 +34,13 @@ def test_lo_lech_so_luong(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         tao_file_nhap(tmp_path / "x.xlsx", [{"ma": "A", "gia": 1, "sl": 5, "lo": [("L", date(2030, 1, 1), 4)]}])
+
+
+def test_chi_dien_ma_sl_gia_va_chan_lo_het_han(tmp_path):
+    import pytest
+    p = tao_file_nhap(tmp_path / "a.xlsx", [{"ma": "A", "ten": "bỏ", "dvt": "Lọ", "gia": 1000, "sl": 2}])
+    with zipfile.ZipFile(p) as b:
+        sheet = b.read("xl/worksheets/sheet1.xml").decode()
+    assert "bỏ" not in sheet and ">Lọ<" not in sheet and '<x:c r="E2" s="7" t="n" />' in sheet
+    with pytest.raises(ValueError, match="hết hạn"):
+        tao_file_nhap(tmp_path / "b.xlsx", [{"ma": "A", "gia": 1, "sl": 1, "lo": [("L", date(2020, 1, 1), 1)]}])

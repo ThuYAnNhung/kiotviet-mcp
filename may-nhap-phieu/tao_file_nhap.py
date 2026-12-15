@@ -5,6 +5,12 @@ KiotViet báo "Tệp tin không đúng định dạng" (thử 14/12/2026). File 
 ngày là số serial Excel với style s="9" (dd/MM/yyyy). Hàm này giữ nguyên mọi phần của file mẫu, chỉ thay
 <x:sheetData> và vùng bảng (ref) trong table1.xml.
 
+LUẬT ANH AN 15/12/2026 (phiếu tạm): chỉ điền đủ và chuẩn
+  - Mã hàng (đúng mã KiotViet), Số lượng nhập, Đơn giá theo hóa đơn (theo luật nhập từng NCC),
+  - Lô + Hạn sử dụng CHỈ khi có thực tế (ảnh bao bì/HĐ) hoặc anh bảo chọn lô gần nhất.
+  Tên hàng, ĐVT để trống (KiotViet tự lấy theo mã). Giảm giá chỉ điền khi HĐ có.
+  Hạn dùng KHÔNG được ở quá khứ; nếu phải tự đặt hạn thì đặt tối thiểu 1–2 năm từ ngày nhập.
+
 Dùng:
     from tao_file_nhap import tao_file_nhap
     tao_file_nhap("Hanvet_13-12-2026.xlsx", [
@@ -55,13 +61,17 @@ def _dong_xml(r: int, d: dict) -> str:
         raise ValueError(f"Mã {d['ma']}: mẫu KiotViet chỉ có 2 lô/dòng.")
     if lo and abs(sum(x[2] for x in lo) - d["sl"]) > 1e-9:
         raise ValueError(f"Mã {d['ma']}: tổng số lượng lô khác số lượng.")
+    for so_lo, han, _ in lo:
+        h = han.date() if isinstance(han, datetime) else han
+        if h is not None and h <= date.today():
+            raise ValueError(f"Mã {d['ma']}: lô {so_lo} hạn {h:%d/%m/%Y} đã hết hạn. Không dùng lô hết hạn.")
     lo += [(None, None, None)] * (2 - len(lo))
     o = [
         _o_chu(f"A{r}", d["ma"]),
-        _o_chu(f"B{r}", d.get("ten")),
-        _o_chu(f"C{r}", d.get("dvt")),
+        _o_chu(f"B{r}", None),      # tên: để trống, KiotViet lấy theo mã (luật 15/12)
+        _o_chu(f"C{r}", None),      # ĐVT: để trống
         _o_so(f"D{r}", _so(d["gia"]), "7"),
-        _o_so(f"E{r}", _so(d.get("giam_tien") or 0), "7"),
+        _o_so(f"E{r}", _so(d["giam_tien"]) if d.get("giam_tien") else None, "7"),
         _o_so(f"F{r}", _so(d["giam_pt"]) if d.get("giam_pt") else None, "8"),
         _o_so(f"G{r}", _so(d["sl"]), "8"),
     ]

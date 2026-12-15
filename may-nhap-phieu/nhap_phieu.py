@@ -62,6 +62,15 @@ class LoiPhieu(Exception):
     """Lỗi làm phiếu: dừng phiếu này, chuyển vào thư mục loi/."""
 
 
+class LoiDinhDang(LoiPhieu):
+    """KiotViet trả "Tệp tin không đúng định dạng". Nhật ký mạng 15/12/2026: lỗi do máy chủ KiotViet, NGẪU NHIÊN
+    (cùng 1 file lượt này nhận, lượt sau chê; khi chê máy chủ trả lời chậm 6–12 giây, khi nhận < 1 giây).
+    Chưa lưu gì → mở trang mới và thử lại."""
+
+
+SO_LAN_THU_FILE = 5
+
+
 # ---------------------------------------------------------------- phần không cần trình duyệt (có test)
 
 def doc_cau_hinh(duong_dan: Path = FILE_CAU_HINH) -> dict:
@@ -394,7 +403,7 @@ def lam_mot_phieu(ctx, ch: dict, viec: dict, tm: dict, chi_thu: bool) -> str:
             for m in mang[:8]:
                 print("  " + m.replace("\n", " | ")[:300])
         if loi_file.count():
-            raise LoiPhieu("KiotViet báo tệp tin không đúng định dạng. Dừng, chưa lưu.")
+            raise LoiDinhDang("KiotViet báo tệp tin không đúng định dạng. Chưa lưu.")
         chon_kho(page, chu, tm, ten)            # có máy hỏi kho sau khi chọn file
         nut_th = nhin_thay(page, chu["nut_thuc_hien"])
         if nut_th.count():
@@ -487,7 +496,15 @@ def lam_tat_ca(ch: dict, chi_thu: bool) -> int:
                 if van_tay in da_lam(goc):
                     raise LoiPhieu(f"File này đã lưu tạm trước đây ({da_lam(goc)[van_tay].get('ket_qua')}). Không làm lại.")
                 viec = doc_viec(xlsx)
-                kq = lam_mot_phieu(ctx, ch, viec, tm, chi_thu)
+                for lan in range(1, SO_LAN_THU_FILE + 1):
+                    try:
+                        kq = lam_mot_phieu(ctx, ch, viec, tm, chi_thu)
+                        break
+                    except LoiDinhDang:
+                        if lan == SO_LAN_THU_FILE:
+                            raise LoiPhieu(f"KiotViet chê định dạng {lan} lần liền. Chưa lưu, anh nhập tay hoặc chạy lại sau.")
+                        print(f"KiotViet chê định dạng (lần {lan}), máy chủ chập chờn: chờ 15 giây rồi thử lại.")
+                        time.sleep(15)
                 print(f"[{gio}] {xlsx.name}: {kq}")
                 if not chi_thu:
                     ghi_da_lam(goc, van_tay, {"file": xlsx.name, "gio": gio, "ket_qua": kq})
@@ -522,8 +539,10 @@ def kiem_file(ch: dict) -> int:
     pw, ctx = mo_chrome(ch)
     dong_kq = []
     try:
-        # Mỗi file thử 2 lượt (bản sao cục bộ) để biết KiotViet chê do file hay chê ngẫu nhiên.
-        for luot, xlsx in [(l, x) for l in (1, 2) for x in ds]:
+        # Mỗi file thử tới khi được nhận, tối đa SO_LAN_THU_FILE lần (máy chủ KiotViet chê ngẫu nhiên).
+        for luot, xlsx in [(l, x) for l in range(1, SO_LAN_THU_FILE + 1) for x in ds]:
+            if any(d.startswith(f"{xlsx.name}: NHẬN") for d in dong_kq):
+                continue                      # file đã được nhận ở lần trước, không thử nữa
             ten = f"kiem_L{luot}_" + xlsx.stem
             page = ctx.new_page()
             nhat_ky = []      # mọi lần web gửi/nhận khi nhập file + lỗi console, để biết KiotViet chê vì sao
@@ -596,9 +615,8 @@ def kiem_file(ch: dict) -> int:
                 kq = f"LỖI TRÌNH DUYỆT: {str(e).splitlines()[0][:200]}"
             finally:
                 page.close()          # không lưu gì, bỏ trang
-            dong = f"Lượt {luot} {xlsx.name}: {kq}"
-            print(dong)
-            dong_kq.append(dong)
+            print(f"Lần {luot} {xlsx.name}: {kq}")
+            dong_kq.append(f"{xlsx.name}: {kq} (lần {luot})")
     finally:
         ctx.close()
         pw.stop()
