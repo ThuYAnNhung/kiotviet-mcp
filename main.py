@@ -33,7 +33,7 @@ ALLOWED_HOSTS += _ds_env("RENDER_EXTERNAL_HOSTNAME") + _ds_env("MCP_ALLOWED_HOST
 ALLOWED_ORIGINS = ["https://claude.ai", "https://gemini.google.com"] + _ds_env("MCP_ALLOWED_ORIGINS")
 
 mcp = FastMCP(
-    "KiotViet-MCP",
+    os.getenv("MCP_TEN", "").strip() or "KiotViet-MCP",  # dịch vụ gian mới đặt MCP_TEN riêng
     sse_path="/mcp",
     message_path="/messages",
     streamable_http_path="/mcp",
@@ -199,9 +199,11 @@ def bo_dau(s: str) -> str:
 # ---- Quy tắc kho An Nhung (xem CLAUDE.md) ----
 # 1 chi nhánh "Tô Hiệu" = kho tổng = Kho 21 + Kho 31.
 # Public API trả: "Tô Hiệu" = số của Kho 21; "Kho 21 Tô Hiệu" = luôn 0; "Kho kế hoạch (gửi công ty)" = Kho 31.
+# Gian mới (từ 01/01/2027): 1 chi nhánh "Kho 21"; dòng tồn "Kho 21", "Hàng ký gửi công ty" (= Kho 31),
+# "21 Tô Hiệu" (luôn 0). Hàm này nhận tên của CẢ 2 gian.
 def ten_kho(branch_name: str) -> str:
     n = bo_dau(branch_name)
-    if "ke hoach" in n or "31" in n:
+    if "ke hoach" in n or "ky gui" in n or "31" in n:
         return "Kho 31"
     return "Kho 21"
 
@@ -449,6 +451,7 @@ def lich_su_mua(khach: dict, so_thang: int) -> dict:
 
 
 def _lich_su_mua(khach: dict, so_thang: int) -> dict:
+    # Cố ý KHÔNG chặn theo MOC_DU_LIEU: hóa đơn chép cho biết giá khách đã mua, dùng để gợi ý và tính deal.
     tu_ngay = (date.today() - timedelta(days=30 * so_thang)).isoformat()
     params = {"customerIds": khach.get("id"), "customerCode": khach.get("code"), "fromPurchaseDate": tu_ngay,
               "orderBy": "purchaseDate", "orderDirection": "Desc", "pageSize": 100}
@@ -1001,6 +1004,17 @@ def doc_ngay_nhap(s: str, mac_dinh: date) -> date:
     raise ValueError(f"Ngày '{s}' không đúng dạng dd/mm/yyyy")
 
 
+def theo_moc(tu: date, den: date) -> date:
+    """Dịch vụ gian mới đặt MOC_DU_LIEU=2027-01-01: phiếu trước mốc là phiếu CHÉP, không được tính doanh số."""
+    moc = os.getenv("MOC_DU_LIEU", "").strip()
+    if not moc:
+        return tu
+    moc = date.fromisoformat(moc)
+    if den < moc:
+        raise ValueError(f"Gian này chỉ có số thật từ {moc:%d/%m/%Y}. Số trước đó hỏi MCP gian cũ.")
+    return max(tu, moc)
+
+
 def nhom_cua_khach(c: dict) -> list[str]:
     ten = []
     if c.get("groups"):
@@ -1086,6 +1100,7 @@ def doanh_so_nhom_khach(ten_nhom: str, tu_ngay: str = "01/12/2026", den_ngay: st
     try:
         tu = doc_ngay_nhap(tu_ngay, date(2026, 12, 1))
         den = doc_ngay_nhap(den_ngay, date.today())
+        tu = theo_moc(tu, den)
         ds_moc = sorted(float(x) for x in re.split(r"[,;\s]+", moc or MOC_MAC_DINH) if x.strip())
         khach = khach_trong_nhom(nhom)
         if not khach:
@@ -1147,6 +1162,7 @@ def xuat_tra_hang(tu_ngay: str = "01/01/2026", den_ngay: str = "") -> str:
     try:
         tu = doc_ngay_nhap(tu_ngay, date(2026, 1, 1))
         den = doc_ngay_nhap(den_ngay, date.today())
+        tu = theo_moc(tu, den)
         params = {"fromReturnDate": tu.isoformat(), "toReturnDate": (den + timedelta(days=1)).isoformat(),
                   "orderBy": "returnDate", "orderDirection": "Asc"}
         ds = _xuat_trang("/returns", params, lambda x: x.get("returnDate") or x.get("createdDate"), tu, den)
@@ -1177,7 +1193,8 @@ def xuat_tra_hang(tu_ngay: str = "01/01/2026", den_ngay: str = "") -> str:
 
 
 # Mã chi nhánh KiotViet của 2 kho (khớp dự án Apps Script "An Nhung - Kiem kho 21")
-MA_CHI_NHANH_KHO = {1000011061: "Kho 21", 1000011867: "Kho 31"}
+MA_CHI_NHANH_KHO = {1000011061: "Kho 21", 1000011867: "Kho 31",   # gian cũ
+                    1000027653: "Kho 21", 1000027843: "Kho 31"}   # gian mới
 
 
 def _kho_cua(branch_id, ten: str = "") -> str:
@@ -1200,6 +1217,7 @@ def xuat_chuyen_hang(tu_ngay: str = "", den_ngay: str = "") -> str:
     try:
         den = doc_ngay_nhap(den_ngay, date.today())
         tu = doc_ngay_nhap(tu_ngay, den - timedelta(days=180))
+        tu = theo_moc(tu, den)
         if tu > den:
             return "Lỗi: tu_ngay sau den_ngay."
         dong, so_phieu = [], 0
@@ -1270,6 +1288,7 @@ def xuat_so_quy(tu_ngay: str = "01/01/2026", den_ngay: str = "", xem_truong: boo
     try:
         tu = doc_ngay_nhap(tu_ngay, date(2026, 1, 1))
         den = doc_ngay_nhap(den_ngay, date.today())
+        tu = theo_moc(tu, den)
         params = {"startDate": tu.isoformat(), "endDate": (den + timedelta(days=1)).isoformat(),
                   "includeAccount": True, "includeUser": True}
         ds = _xuat_trang("/cashflow", params, lambda x: x.get("transDate") or x.get("createdDate"), tu, den)
@@ -1339,6 +1358,7 @@ def _tai_ban_90_ngay() -> None:
     """Luồng nền: tải {mã hàng: số lượng bán 90 ngày} từ hóa đơn (bỏ hóa đơn huỷ) rồi ghi vào cache.
     90 ngày có thể vài chục trang hóa đơn, mỗi trang vài giây -> không chạy trong lượt gọi công cụ."""
     tu = (date.today() - timedelta(days=90)).isoformat()
+    tu = max(tu, os.getenv("MOC_DU_LIEU", "").strip())  # gian mới: không cộng phiếu chép vào lượng bán
     params = {"fromPurchaseDate": tu, "orderBy": "purchaseDate", "orderDirection": "Desc", "pageSize": 100}
     kq: dict = {}
     try:
